@@ -1,0 +1,16 @@
+{
+  "name": "Presensi Bara Net",
+  "short_name": "Bara Net",
+  "description": "Presensi karyawan & laporan teknisi Bara Net",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#EEF1FA",
+  "theme_color": "#5A78F0",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

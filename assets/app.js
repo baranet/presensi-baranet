@@ -1,0 +1,682 @@
+/* Presensi Bara Net — frontend (GitHub Pages) */
+'use strict';
+/* ================= ICONS ================= */
+const I = {
+  home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  doc:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  team:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5"/><circle cx="17.5" cy="7" r="2.5"/><path d="M17 12.5c2.5 0 4.3 1.5 5 4"/>',
+  in:'<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  cal:'<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  med:'<rect x="3" y="6" width="18" height="15" rx="3"/><path d="M8 6V4h8v2M12 10v7M8.5 13.5h7"/>',
+  wifi:'<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>',
+  tool:'<path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 1.3-1.3a4 4 0 0 0-5-5L3 9l3-3 3 3 1.3-1.3a4 4 0 0 0 4.4-1.4z"/>',
+  sheet:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  chev:'<path d="m9 18 6-6-6-6"/>',
+  back:'<path d="m15 18-6-6 6-6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  pin:'<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
+  empty:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 14h4"/>'
+};
+const ic = (n, extra='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n]}</svg>`;
+
+/* ================= STATE & UTIL ================= */
+const S = { token:null, boot:null, page:'home', offset:0, rekap:{mode:'harian', ref:'', emp:''}, lap:{jenis:'', status:'', bulan:'', q:''}, home:null };
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+const BLN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const HR = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+const initials = n => String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const hm = t => t ? String(t).slice(0,5) : '--:--';
+const durStr = m => `${Math.floor(m/60)}j ${m%60}m`;
+const fmtTgl = ymd => { if(!ymd) return '-'; const [y,m,d]=ymd.split('-').map(Number); return `${d} ${BLN[m-1]} ${y}`; };
+const now = () => new Date(Date.now() + S.offset);
+const wib = (d, opt) => new Intl.DateTimeFormat('id-ID', Object.assign({timeZone:'Asia/Jakarta'}, opt)).format(d);
+const ymdWib = d => { const p = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(d); return p; };
+
+/* ================= API (Google Apps Script) ================= */
+const API = {
+  get url(){ return (store.get('bn_api') || (window.CONFIG && window.CONFIG.API_URL) || '').trim(); },
+  set url(v){ v ? store.set('bn_api', v.trim()) : store.del('bn_api'); }
+};
+async function call(fn, ...args){
+  const url = API.url;
+  if (!url) { showSetup(true); throw new Error('URL API belum diatur.'); }
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 30000);
+  let j;
+  try{
+    // text/plain = "simple request" -> tanpa preflight CORS; credentials omit -> bebas masalah multi-akun Google
+    const r = await fetch(url, { method:'POST', credentials:'omit', redirect:'follow', signal: ctrl.signal,
+      headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) });
+    const txt = await r.text();
+    try { j = JSON.parse(txt); }
+    catch(e){ throw new Error(/<html/i.test(txt)
+      ? 'Server membalas halaman HTML, bukan data. Pastikan akses penerapan Apps Script = "Siapa saja" dan URL diakhiri /exec.'
+      : 'Respons server tidak valid.'); }
+  }catch(e){
+    if (e.name === 'AbortError') throw new Error('Server tidak merespons (30 detik). Periksa koneksi internet lalu coba lagi.');
+    if (/Failed to fetch|NetworkError|Load failed|TypeError/i.test(e.message || e.name))
+      throw new Error('Tidak dapat terhubung ke server. Periksa internet, URL API, dan akses penerapan "Siapa saja".');
+    throw e;
+  }finally{ clearTimeout(to); }
+  if (!j.ok) {
+    if (String(j.error).includes('SESI_HABIS')) { toast('Sesi berakhir, silakan login kembali.', 'warn'); doLogout(true); }
+    throw new Error(j.error || 'Terjadi kesalahan.');
+  }
+  return j.data;
+}
+let tT;
+function toast(msg, type='ok'){
+  const t = $('#toast');
+  t.className = 'toast ' + type;
+  t.innerHTML = `<span>${esc(msg)}</span>`;
+  requestAnimationFrame(()=> t.classList.add('show'));
+  clearTimeout(tT); tT = setTimeout(()=> t.classList.remove('show'), 4200);
+}
+const loading = on => $('#loader').classList.toggle('show', !!on);
+function statusClass(s){
+  s = String(s||'').toLowerCase();
+  if (s.includes('terlambat')) return 'b-terlambat';
+  if (s.includes('hadir')) return 'b-hadir';
+  if (s.includes('sakit')) return 'b-sakit';
+  if (s.includes('izin') || s.includes('cuti')) return 'b-izin';
+  if (s.includes('alpa')) return 'b-alpa';
+  if (s.includes('selesai')) return 'b-selesai';
+  if (s.includes('pending')) return 'b-pending';
+  if (s.includes('proses')) return 'b-proses';
+  return 'b-belum';
+}
+const letterOf = s => ({hadir:'H',terlambat:'T',izin:'I',sakit:'S',alpa:'A',cuti:'C'})[String(s||'').toLowerCase()] || '–';
+function getLoc(){
+  return new Promise(res => {
+    if (!navigator.geolocation) return res('');
+    navigator.geolocation.getCurrentPosition(
+      p => res(p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6)),
+      () => res(''), { enableHighAccuracy:true, timeout:8000, maximumAge:30000 });
+  });
+}
+const mapLink = c => c ? `<a href="https://maps.google.com/?q=${encodeURIComponent(c)}" target="_blank" style="color:var(--p)">Lihat peta</a>` : '';
+
+/* ================= LOGIN ================= */
+$('#yr').textContent = new Date().getFullYear();
+function setSync(state, text){
+  const el = $('#lSync'); el.className = 'sync' + (state==='ok' ? ' ok' : ''); el.classList.toggle('hide', state==='hide');
+  el.querySelector('span').textContent = text || '';
+}
+function fillLogin(r){
+  const sel = $('#lId');
+  if (r.company) {
+    $('#loginCompany').textContent = r.company;
+    document.querySelectorAll('.company').forEach(e=> e.textContent = r.company);
+  }
+  if (r.error || !r.list || !r.list.length) { loginErr(r.error || 'Belum ada karyawan terdaftar.'); return false; }
+  const cur = sel.value || store.get('bn_id');
+  sel.innerHTML = '<option value="" disabled selected>— Pilih nama Anda —</option>' +
+    r.list.map(k => `<option value="${esc(k.id)}">${esc(k.nama)}${k.jabatan ? ' · ' + esc(k.jabatan) : ''}</option>`).join('');
+  if (cur && r.list.some(k => k.id === cur)) sel.value = cur;
+  sel.disabled = false;
+  $('#lErr').classList.add('hide');
+  return true;
+}
+function loginErr(msg){
+  const sel = $('#lId');
+  sel.innerHTML = '<option value="">Daftar karyawan tidak tersedia</option>';
+  sel.disabled = true;
+  $('#lErrMsg').textContent = msg;
+  $('#lErr').classList.remove('hide');
+  setSync('hide');
+}
+async function loadLoginList(){
+  if (!API.url) { showSetup(true); setSync('hide'); $('#lId').innerHTML = '<option value="">Hubungkan ke server terlebih dahulu</option>'; return; }
+  showSetup(false);
+  // 1) tampilkan daftar tersimpan (instan), 2) segarkan dari server
+  let cached = null;
+  try { cached = JSON.parse(store.get('bn_list') || 'null'); } catch(e){}
+  if (cached && cached.list && cached.list.length) fillLogin(cached);
+  setSync('wait', cached ? 'Memperbarui daftar nama…' : 'Memuat daftar nama dari server…');
+  try{
+    const r = await call('getLoginList');
+    if (fillLogin(r)) { store.set('bn_list', JSON.stringify(r)); setSync('ok', 'Terhubung ke server'); }
+  }catch(e){
+    if (cached && cached.list && cached.list.length) setSync('wait', 'Offline: memakai daftar tersimpan');
+    else loginErr(e.message);
+  }
+}
+function showSetup(on){
+  $('#setupBox').classList.toggle('hide', !on);
+  if (on) $('#apiInp').value = API.url;
+}
+$('#apiSave').onclick = () => {
+  const v = $('#apiInp').value.trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(v)) return toast('URL harus berbentuk https://script.google.com/macros/s/.../exec', 'err');
+  API.url = v; store.del('bn_list'); toast('URL API disimpan.'); loadLoginList();
+};
+$('#apiChange').onclick = () => showSetup($('#setupBox').classList.contains('hide'));
+$('#lRetry').onclick = () => { $('#lErr').classList.add('hide'); $('#lId').innerHTML = '<option value="">Memuat daftar karyawan…</option>'; loadLoginList(); };
+$('#pwEye').onclick = () => { const p=$('#lPw'); p.type = p.type==='password'?'text':'password'; };
+$('#lPw').addEventListener('input', e => e.target.value = e.target.value.replace(/\D/g,'').slice(0,6));
+$('#fLogin').onsubmit = async ev => {
+  ev.preventDefault();
+  const id = $('#lId').value.trim().toUpperCase(), pw = $('#lPw').value.trim();
+  if (!id) return toast('Pilih nama Anda terlebih dahulu.', 'err');
+  if (pw.length !== 6) return toast('Password harus 6 digit (DDMMYY).', 'err');
+  loading(true);
+  try{
+    const r = await call('login', id, pw);
+    store.set('bn_id', id); store.set('bn_tok', r.token);
+    S.token = r.token; startApp(r.boot);
+    toast('Selamat datang, ' + r.boot.user.nama + '!');
+  }catch(e){ toast(e.message, 'err'); }
+  finally{ loading(false); }
+};
+
+async function resume(){
+  const tok = store.get('bn_tok');
+  loadLoginList();
+  if (!tok) return;
+  loading(true);
+  try{ S.token = tok; startApp(await call('getSession', tok)); }
+  catch(e){ store.del('bn_tok'); S.token=null; }
+  finally{ loading(false); }
+}
+
+function startApp(boot){
+  S.boot = boot;
+  S.offset = boot.serverNow - Date.now();
+  S.rekap.ref = boot.today;
+  S.lap.bulan = boot.today.slice(0,7);
+  document.querySelectorAll('.company').forEach(e=> e.textContent = boot.settings.company);
+  $('#vLogin').classList.add('hide');
+  $('#vApp').classList.remove('hide');
+  renderNav(); go('home');
+}
+
+async function doLogout(silent){
+  if (S.token && !silent) { try{ await call('logout', S.token); }catch(e){} }
+  store.del('bn_tok'); S.token=null; S.boot=null;
+  $('#lPw').value='';
+  loadLoginList();
+  $('#vApp').classList.add('hide'); $('#vLogin').classList.remove('hide');
+  closeModal();
+}
+
+/* ================= NAV ================= */
+function renderNav(){
+  const items = [['home','Beranda','home'],['rekap','Rekap','chart'],['laporan','Laporan','doc']];
+  if (S.boot.isAdmin) items.push(['tim','Tim','team']);
+  items.push(['profil','Profil','user']);
+  $('#nav').innerHTML = items.map(([k,l,i]) => `<button data-p="${k}" class="${S.page===k?'on':''}">${ic(i)}<span>${l}</span></button>`).join('');
+  $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => go(b.dataset.p));
+}
+function go(p, opt){
+  S.page = p; renderNav(); window.scrollTo(0,0);
+  if (opt) Object.assign(p==='laporan'?S.lap:S.rekap, opt);
+  ({home:pHome, rekap:pRekap, laporan:pLaporan, profil:pProfil, tim:pTim})[p]();
+}
+function header(title, sub, right=''){
+  return `<div class="top"><div class="row">
+    <div style="flex:1;min-width:0"><h1>${title}</h1>${sub?`<small>${sub}</small>`:''}</div>${right}</div></div>`;
+}
+const skel = n => Array(n).fill('<div class="skel"></div>').join('');
+
+/* ================= HOME ================= */
+let clockT;
+function pHome(){
+  const u = S.boot.user;
+  $('#page').innerHTML = `
+  <div class="top">
+    <div class="row">
+      <div class="avatar">${esc(initials(u.nama))}</div>
+      <div style="flex:1;min-width:0"><h1>Halo, ${esc(u.nama.split(' ')[0])} 👋</h1><small>${esc(u.jabatan||'-')} · ${esc(S.boot.settings.company)}</small></div>
+      <button class="ibtn" id="bRef" title="Muat ulang">${ic('refresh')}</button>
+    </div>
+    <div class="clock"><b id="clk">--:--:--</b><span id="clkD"></span></div>
+  </div>
+  <div class="sheet" id="homeBody">${skel(3)}</div>`;
+  $('#bRef').onclick = loadHome;
+  tick(); clearInterval(clockT); clockT = setInterval(tick, 1000);
+  loadHome();
+}
+function tick(){
+  const c = $('#clk'); if(!c){ clearInterval(clockT); return; }
+  const d = now();
+  c.textContent = wib(d,{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).replace(/\./g,':') + ' WIB';
+  $('#clkD').textContent = wib(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+async function loadHome(){
+  try{
+    const h = await call('getHome', S.token);
+    S.home = h; S.offset = h.serverNow - Date.now();
+    renderHome(h);
+  }catch(e){ $('#homeBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function ring(min, target){
+  const pct = Math.min(1, min / Math.max(1,target)), R=26, C=2*Math.PI*R;
+  return `<div class="ring"><svg width="62" height="62"><circle cx="31" cy="31" r="${R}" stroke="#EEF1FA" stroke-width="5" fill="none"/>
+    <circle cx="31" cy="31" r="${R}" stroke="${pct>=1?'var(--grn)':'var(--org)'}" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-pct)}"/></svg>
+    <div><span>${durStr(min)}<small>dari ${Math.round(target/60)} jam</small></span></div></div>`;
+}
+function renderHome(h){
+  const st = S.boot.settings, r = h.rec;
+  const target = toMin(st.jamPulang) - toMin(st.jamMasuk);
+  const nowHm = wib(now(),{hour:'2-digit',minute:'2-digit',hour12:false}).replace('.',':');
+  let worked = 0;
+  if (r && r.masuk) worked = Math.max(0, toMin(r.pulang || nowHm) - toMin(r.masuk));
+  const izin = r && !r.masuk;
+  const canIn = !r && h.hariKerja !== undefined;
+  const canOut = r && r.masuk && !r.pulang;
+  const statusTxt = r ? r.status : (h.hariKerja ? 'Belum Absen' : 'Hari Libur');
+  const totalWeek = h.week.reduce((a,b)=>a+b.menit,0);
+  const maxH = Math.max(8, Math.ceil(Math.max(...h.week.map(w=>w.menit))/60));
+  const b = h.bulan;
+  const tiles = [
+    ['izin','Izin / Sakit','med','c-pur'],
+    ['rekap','Rekap Absensi','chart','c-blue'],
+    ['psg','Laporan Pemasangan','wifi','c-grn'],
+    ['mtc','Laporan Maintenance','tool','c-org']
+  ];
+  $('#homeBody').innerHTML = `
+    <div class="card">
+      <h3>Absensi Hari Ini <span class="badge ${statusClass(statusTxt)}">${esc(statusTxt)}</span></h3>
+      <div class="ttab">
+        <div class="h">Tanggal</div><div class="h">Jam Masuk</div><div class="h">Jam Pulang</div>
+        <div class="v">${esc(fmtTgl(h.today).replace(/ (\d{4})$/,' $1'))}</div>
+        <div class="v" style="color:var(--grn)">${hm(r&&r.masuk)}</div>
+        <div class="v" style="color:var(--org)">${hm(r&&r.pulang)}</div>
+      </div>
+      <div class="today-foot">
+        <div style="font-size:12px" class="muted">
+          Jadwal: <b style="color:var(--tx)">${esc(st.jamMasuk)} – ${esc(st.jamPulang)}</b><br>
+          ${r && r.ket ? esc(r.ket) : `Toleransi terlambat ${st.toleransi} menit`}
+        </div>
+        ${izin ? `<div class="letter ${statusClass(r.status)}" style="width:56px;height:56px;border-radius:16px;font-size:20px">${letterOf(r.status)}</div>` : ring(worked, target)}
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="btn pri" id="bIn" ${r?'disabled':''}>${ic('in')} Absen Masuk</button>
+      <button class="btn soft" id="bOut" ${canOut?'':'disabled'}>${ic('out')} Absen Pulang</button>
+    </div>
+
+    <div class="grid2">
+      ${tiles.map(([k,l,i,c])=>`<button class="tile ${c}" data-k="${k}"><div class="ic">${ic(i)}</div><b>${l}</b></button>`).join('')}
+    </div>
+
+    <div class="card">
+      <h3>Jam Kerja Minggu Ini <small>${esc(h.bulanLabel)}</small></h3>
+      <div class="chart-total"><b>${durStr(totalWeek)}</b><small>Total minggu ini</small></div>
+      <div class="chart">
+        ${[maxH, Math.round(maxH*2/3), Math.round(maxH/3), 0].map(v=>`<div class="gl" style="bottom:${(v/maxH)*100*(126/150)+ (24/150)*100}%"><i>${v}j</i></div>`).join('')}
+        ${h.week.map(w=>`<div class="bar ${w.today?'on':''}" title="${durStr(w.menit)}"><div style="height:${Math.max(3,(w.menit/60/maxH)*126)}px;${w.status&&!w.menit?'background:var(--pur-s)':''}"></div><span>${w.hari[0]}</span></div>`).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Kehadiran Bulan Ini <small>${esc(h.bulanLabel)}</small></h3>
+      <div class="stats">
+        <div class="stat c-blue"><b>${b.hadir}</b><span>Hadir</span></div>
+        <div class="stat c-org"><b>${b.terlambat}</b><span>Terlambat</span></div>
+        <div class="stat c-red"><b>${b.alpa}</b><span>Alpa</span></div>
+        <div class="stat c-pur"><b>${b.izin}</b><span>Izin</span></div>
+        <div class="stat c-cyn"><b>${b.sakit}</b><span>Sakit</span></div>
+        <div class="stat c-grn"><b>${b.pemasangan + b.maintenance}</b><span>Laporan</span></div>
+      </div>
+    </div>
+
+    <div class="list">
+      <button class="li c-blue" data-k="profil"><div class="ic">${ic('user')}</div><span>Profil Saya</span>${ic('chev','class="chev"')}</button>
+      ${S.boot.isAdmin ? `
+      <button class="li c-pur" data-k="tim"><div class="ic">${ic('team')}</div><span>Data Karyawan & Status Hari Ini</span>${ic('chev','class="chev"')}</button>
+      <a class="li c-grn" href="${esc(S.boot.sheetUrl)}" target="_blank" style="color:inherit;text-decoration:none"><div class="ic">${ic('sheet')}</div><span>Buka Database Spreadsheet</span>${ic('chev','class="chev"')}</a>` : ''}
+    </div>`;
+
+  $('#bIn').onclick = () => doAbsen('MASUK');
+  $('#bOut').onclick = () => doAbsen('PULANG');
+  document.querySelectorAll('#homeBody [data-k]').forEach(el => el.onclick = () => {
+    const k = el.dataset.k;
+    if (k==='izin') openIzin();
+    else if (k==='psg') go('laporan',{jenis:'Pemasangan Baru'});
+    else if (k==='mtc') go('laporan',{jenis:'Maintenance'});
+    else go(k);
+  });
+}
+const toMin = t => { const m = String(t||'').match(/(\d{1,2})[:.](\d{2})/); return m ? (+m[1])*60 + (+m[2]) : 0; };
+
+function doAbsen(jenis){
+  const lbl = jenis==='MASUK' ? 'Absen Masuk' : 'Absen Pulang';
+  const t = wib(now(),{hour:'2-digit',minute:'2-digit',hour12:false}).replace('.',':');
+  openModal(`
+    <h2>${lbl}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    <div style="text-align:center;padding:6px 0 18px">
+      <div style="width:80px;height:80px;border-radius:24px;margin:0 auto 12px;display:grid;place-items:center;background:${jenis==='MASUK'?'var(--ps)':'var(--org-s)'};color:${jenis==='MASUK'?'var(--p)':'var(--org)'}">${ic(jenis==='MASUK'?'in':'out','width="36" height="36"')}</div>
+      <div style="font-size:30px;font-weight:600">${t}</div>
+      <div class="muted" style="font-size:12.5px">${wib(now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+      <div class="muted" style="font-size:12px;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:4px">${ic('pin','width="14"')} Lokasi GPS akan dicatat ${S.boot.settings.wajibGps?'(wajib)':'(jika diizinkan)'}</div>
+    </div>
+    <button class="btn ${jenis==='MASUK'?'pri':'pri'} block" id="bConf">Konfirmasi ${lbl}</button>`);
+  $('#bConf').onclick = async () => {
+    loading(true);
+    try{
+      const loc = await getLoc();
+      const r = await call('absen', S.token, jenis, loc);
+      closeModal(); toast(r.msg, r.warn ? 'warn' : 'ok'); loadHome();
+    }catch(e){ toast(e.message,'err'); }
+    finally{ loading(false); }
+  };
+}
+
+function openIzin(){
+  const t = S.boot.today;
+  openModal(`
+    <h2>Pengajuan Izin / Sakit<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    <div class="seg" id="izJenis"><button class="on" data-v="Izin">Izin</button><button data-v="Sakit">Sakit</button></div>
+    <div class="row2">
+      <div class="fld"><label>Tanggal Mulai</label><input type="date" class="inp" id="izM" value="${t}"></div>
+      <div class="fld"><label>Tanggal Selesai</label><input type="date" class="inp" id="izS" value="${t}"></div>
+    </div>
+    <div class="fld"><label>Keterangan / Alasan</label><textarea class="inp" id="izK" placeholder="Contoh: Demam, ada surat dokter / Keperluan keluarga"></textarea></div>
+    <p class="muted" style="font-size:11.5px;margin:-4px 0 14px">Hanya hari kerja yang dicatat. Hari yang sudah absen masuk akan dilewati.</p>
+    <button class="btn pri block" id="izGo">Kirim Pengajuan</button>`);
+  let jenis = 'Izin';
+  $('#izJenis').querySelectorAll('button').forEach(b => b.onclick = () => {
+    jenis = b.dataset.v; $('#izJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+  });
+  $('#izM').onchange = () => { if ($('#izS').value < $('#izM').value) $('#izS').value = $('#izM').value; };
+  $('#izGo').onclick = async () => {
+    const ket = $('#izK').value.trim();
+    if (!ket) return toast('Keterangan wajib diisi.','err');
+    loading(true);
+    try{
+      const r = await call('ajukanIzin', S.token, {jenis, mulai:$('#izM').value, selesai:$('#izS').value, ket});
+      closeModal(); toast(r.msg); if (S.page==='home') loadHome();
+    }catch(e){ toast(e.message,'err'); }
+    finally{ loading(false); }
+  };
+}
+
+/* ================= REKAP ================= */
+function pRekap(){
+  const R = S.rekap;
+  $('#page').innerHTML = header('Rekap Absensi', S.boot.isAdmin ? 'Seluruh karyawan' : esc(S.boot.user.nama)) + `
+  <div class="sheet">
+    <div class="seg" id="rkMode">
+      ${['harian','mingguan','bulanan'].map(m=>`<button data-m="${m}" class="${R.mode===m?'on':''}">${m[0].toUpperCase()+m.slice(1)}</button>`).join('')}
+    </div>
+    <div class="filter-row">
+      ${R.mode==='bulanan'
+        ? `<input type="month" class="inp" id="rkRef" value="${R.ref.slice(0,7)}">`
+        : `<input type="date" class="inp" id="rkRef" value="${R.ref}">`}
+      ${S.boot.isAdmin ? `<select class="inp" id="rkEmp"><option value="">Semua karyawan</option></select>` : ''}
+    </div>
+    <div id="rkBody">${skel(3)}</div>
+  </div>`;
+  $('#rkMode').querySelectorAll('button').forEach(b => b.onclick = () => { R.mode = b.dataset.m; pRekap(); });
+  $('#rkRef').onchange = e => { R.ref = e.target.value.length===7 ? e.target.value+'-01' : e.target.value; loadRekap(); };
+  if ($('#rkEmp')) $('#rkEmp').onchange = e => { R.emp = e.target.value; loadRekap(); };
+  loadRekap();
+}
+async function loadRekap(){
+  const R = S.rekap;
+  $('#rkBody').innerHTML = skel(3);
+  try{
+    const d = await call('getRekap', S.token, R.mode, R.ref, R.emp);
+    const sel = $('#rkEmp');
+    if (sel && sel.options.length <= 1) {
+      sel.innerHTML = '<option value="">Semua karyawan</option>' + d.karyawan.map(k=>`<option value="${esc(k.id)}">${esc(k.nama)}</option>`).join('');
+      sel.value = R.emp;
+    }
+    renderRekap(d);
+  }catch(e){ $('#rkBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function renderRekap(d){
+  const t = d.totals;
+  const multi = d.summary.length > 1;
+  let html = `
+  <div class="card">
+    <h3>${esc(d.label)} <small>${d.hariKerja} hari kerja</small></h3>
+    <div class="stats">
+      <div class="stat c-blue"><b>${t.hadir}</b><span>Hadir</span></div>
+      <div class="stat c-org"><b>${t.terlambat}</b><span>Terlambat</span></div>
+      <div class="stat c-red"><b>${t.alpa}</b><span>Alpa</span></div>
+      <div class="stat c-pur"><b>${t.izin}</b><span>Izin</span></div>
+      <div class="stat c-cyn"><b>${t.sakit}</b><span>Sakit</span></div>
+      <div class="stat c-yel"><b>${Math.floor(t.menit/60)}<small style="font-size:12px">j</small></b><span>Jam Kerja</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Laporan Teknisi <small>periode ini</small></h3>
+    <div class="stats">
+      <div class="stat c-grn"><b>${t.pemasangan}</b><span>Pemasangan</span></div>
+      <div class="stat c-org"><b>${t.maintenance}</b><span>Maintenance</span></div>
+      <div class="stat c-blue"><b>${t.lapSelesai}</b><span>Selesai</span></div>
+    </div>
+  </div>`;
+
+  if (multi) {
+    html += `<div class="sec-title">Ringkasan per Karyawan</div>` + d.summary.map(s => `
+      <div class="att">
+        <div class="att-h"><div class="avatar sm">${esc(initials(s.nama))}</div>
+          <div class="n"><b>${esc(s.nama)}</b><small>${esc(s.jabatan||s.id)}</small></div>
+          <span class="badge b-blue">${durStr(s.menit)}</span></div>
+        <div class="mini">
+          <div class="c-blue"><b>${s.hadir}</b><span>Hadir</span></div>
+          <div class="c-org"><b>${s.terlambat}</b><span>Telat</span></div>
+          <div class="c-pur"><b>${s.izin}</b><span>Izin</span></div>
+          <div class="c-cyn"><b>${s.sakit}</b><span>Sakit</span></div>
+          <div class="c-red"><b>${s.alpa}</b><span>Alpa</span></div>
+        </div>
+      </div>`).join('');
+  }
+
+  html += `<div class="sec-title">Detail Absensi (${d.records.length})</div>`;
+  if (!d.records.length) html += `<div class="empty">${ic('empty')}<br>Belum ada data absensi pada periode ini.</div>`;
+  html += d.records.map(r => `
+    <div class="att">
+      <div class="att-h">
+        <div class="avatar sm">${esc(initials(r.nama))}</div>
+        <div class="n"><b>${esc(r.nama)}</b><small>${esc(r.jabatan||r.id)}</small></div>
+        <div class="letter ${statusClass(r.status)}">${letterOf(r.status)}</div>
+      </div>
+      <div class="ttab">
+        <div class="h">Tanggal</div><div class="h">Masuk</div><div class="h">Pulang</div>
+        <div class="v">${esc(r.hari.slice(0,3))}, ${esc(r.tglLabel)}</div>
+        <div class="v">${hm(r.masuk)}</div><div class="v">${hm(r.pulang)}</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px">
+        <span class="badge ${statusClass(r.status)}">${esc(r.status)}</span>
+        <span class="muted" style="font-size:11.5px">${esc(r.durasi||'')}</span>
+      </div>
+      ${r.ket ? `<div class="ket">📝 ${esc(r.ket)}</div>` : ''}
+      ${(r.lokMasuk||r.lokPulang) ? `<div class="ket">📍 ${r.lokMasuk?'Masuk: '+mapLink(r.lokMasuk):''} ${r.lokPulang?' · Pulang: '+mapLink(r.lokPulang):''}</div>` : ''}
+    </div>`).join('');
+  $('#rkBody').innerHTML = html;
+}
+
+/* ================= LAPORAN ================= */
+function pLaporan(){
+  const L = S.lap;
+  $('#page').innerHTML = header('Laporan Pelanggan', 'Pemasangan & Maintenance') + `
+  <div class="sheet">
+    <div class="seg" id="lpJenis">
+      ${[['','Semua'],['Pemasangan Baru','Pemasangan'],['Maintenance','Maintenance']].map(([v,l])=>`<button data-v="${v}" class="${L.jenis===v?'on':''}">${l}</button>`).join('')}
+    </div>
+    <div class="filter-row">
+      <div class="inp-ic">${ic('search')}<input class="inp" id="lpQ" placeholder="Cari pelanggan / ID" value="${esc(L.q)}"></div>
+      <input type="month" class="inp" id="lpBln" value="${esc(L.bulan)}" style="max-width:150px">
+    </div>
+    <div class="chips" id="lpSt">
+      ${[['','Semua Status'],['Proses','Proses'],['Pending','Pending'],['Selesai','Selesai']].map(([v,l])=>`<button class="chip ${L.status===v?'on':''}" data-v="${v}">${l}</button>`).join('')}
+    </div>
+    <div id="lpBody">${skel(3)}</div>
+  </div>
+  <button class="fab" id="lpAdd" title="Buat laporan">${ic('plus')}</button>`;
+  $('#lpJenis').querySelectorAll('button').forEach(b => b.onclick = () => { L.jenis = b.dataset.v; pLaporan(); });
+  $('#lpSt').querySelectorAll('button').forEach(b => b.onclick = () => { L.status = b.dataset.v; pLaporan(); });
+  $('#lpBln').onchange = e => { L.bulan = e.target.value; loadLap(); };
+  let qt; $('#lpQ').oninput = e => { clearTimeout(qt); qt = setTimeout(()=>{ L.q = e.target.value; loadLap(); }, 400); };
+  $('#lpAdd').onclick = () => openLapForm(null);
+  loadLap();
+}
+let LAPS = [];
+async function loadLap(){
+  $('#lpBody').innerHTML = skel(3);
+  try{
+    const d = await call('getLaporan', S.token, S.lap);
+    LAPS = d.list;
+    const c = d.count;
+    let html = `<div class="stats" style="margin-bottom:14px">
+      <div class="stat c-grn"><b>${c.pemasangan}</b><span>Pemasangan</span></div>
+      <div class="stat c-org"><b>${c.maintenance}</b><span>Maintenance</span></div>
+      <div class="stat c-blue"><b>${c.selesai}</b><span>Selesai</span></div></div>`;
+    if (!LAPS.length) html += `<div class="empty">${ic('empty')}<br>Belum ada laporan. Tekan tombol + untuk membuat laporan.</div>`;
+    html += LAPS.map((l,i) => `
+      <button class="lap ${l.jenis==='Maintenance'?'c-org':'c-grn'}" data-i="${i}">
+        <div class="t"><div><b>${esc(l.namaPel)}</b><div class="id">${esc(l.id)} ${l.idPel?'· '+esc(l.idPel):''}</div></div>
+          <span class="badge ${statusClass(l.status)}">${esc(l.status)}</span></div>
+        <p>${esc(l.detail)}</p>
+        <div class="meta">
+          <span>${l.jenis==='Maintenance'?'🛠️':'📶'} ${esc(l.jenis)}${l.kategori?' · '+esc(l.kategori):''}</span>
+          <span>📅 ${esc(l.tglLabel)}</span>
+          ${S.boot.isAdmin?`<span>👷 ${esc(l.teknisi)}</span>`:''}
+        </div>
+      </button>`).join('');
+    $('#lpBody').innerHTML = html;
+    $('#lpBody').querySelectorAll('.lap').forEach(b => b.onclick = () => openLapForm(LAPS[+b.dataset.i]));
+  }catch(e){ $('#lpBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function openLapForm(l){
+  const o = S.boot.opsi;
+  const v = l || { jenis: S.lap.jenis || 'Pemasangan Baru', tanggal: S.boot.today, status:'Proses' };
+  const f = (id, label, val, ph='', type='text') => `<div class="fld"><label>${label}</label><input class="inp" id="${id}" type="${type}" value="${esc(val||'')}" placeholder="${ph}"></div>`;
+  openModal(`
+    <h2>${l ? 'Detail Laporan' : 'Laporan Baru'}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    ${l ? `<div class="hint" style="margin:0 0 14px">${ic('doc')}<span><b>${esc(l.id)}</b> · oleh ${esc(l.teknisi)}<br>Dibuat ${esc(l.dibuat)}${l.diperbarui&&l.diperbarui!==l.dibuat?' · diperbarui '+esc(l.diperbarui):''}</span></div>` : ''}
+    <div class="seg" id="fJenis">${o.jenis.map(j=>`<button data-v="${j}" class="${v.jenis===j?'on':''}">${j==='Maintenance'?'Maintenance':'Pemasangan'}</button>`).join('')}</div>
+    <div class="row2">
+      ${f('fTgl','Tanggal',v.tanggal,'','date')}
+      <div class="fld"><label>Status</label><select class="inp" id="fSt">${o.status.map(s=>`<option ${v.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
+    </div>
+    <div class="fld" id="wKat"><label>Kategori Gangguan</label><select class="inp" id="fKat"><option value="">— Pilih —</option>${o.kategori.map(k=>`<option ${v.kategori===k?'selected':''}>${k}</option>`).join('')}</select></div>
+    <div class="row2">${f('fIdP','ID Pelanggan',v.idPel,'BN-00123')}${f('fHp','No HP Pelanggan',v.hpPel,'08xxxx','tel')}</div>
+    ${f('fNama','Nama Pelanggan *',v.namaPel,'Nama lengkap')}
+    <div class="fld"><label>Alamat *</label><textarea class="inp" id="fAl" style="min-height:64px" placeholder="Alamat lengkap pemasangan">${esc(v.alamat||'')}</textarea></div>
+    <div class="row2">${f('fPkt','Paket / Layanan',v.paket,'20 Mbps')}${f('fOdp','ODP',v.odp,'ODP-XX-01')}</div>
+    <div class="row2">${f('fSn','SN Perangkat',v.sn,'ZTEG...')}${f('fRed','Redaman (dBm)',v.redaman,'-19.5')}</div>
+    <div class="fld"><label id="lDet">Detail Pekerjaan / Keluhan *</label><textarea class="inp" id="fDet" placeholder="Jelaskan pekerjaan atau keluhan pelanggan">${esc(v.detail||'')}</textarea></div>
+    <div class="fld"><label>Tindakan / Hasil</label><textarea class="inp" id="fTin" placeholder="Apa yang dikerjakan & hasilnya">${esc(v.tindakan||'')}</textarea></div>
+    ${f('fMat','Material Digunakan',v.material,'Kabel drop 80m, ONT 1, Patchcord 1')}
+    <div class="fld"><label>Koordinat Lokasi</label>
+      <div style="display:flex;gap:8px"><input class="inp" id="fKoor" value="${esc(v.koordinat||'')}" placeholder="-6.2,106.8">
+      <button type="button" class="btn soft" id="fGps" style="flex:none;padding:0 14px;height:46px">${ic('pin')}</button></div>
+      ${v.koordinat?`<div style="font-size:12px;margin-top:6px">${mapLink(v.koordinat)}</div>`:''}
+    </div>
+    <button class="btn pri block" id="fSave" style="margin-top:6px">${l?'Simpan Perubahan':'Simpan Laporan'}</button>`);
+  let jenis = v.jenis;
+  const syncJ = () => {
+    $('#wKat').classList.toggle('hide', jenis!=='Maintenance');
+    $('#lDet').textContent = jenis==='Maintenance' ? 'Keluhan / Gangguan *' : 'Detail Pemasangan *';
+  };
+  syncJ();
+  $('#fJenis').querySelectorAll('button').forEach(b => b.onclick = () => {
+    jenis = b.dataset.v; $('#fJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); syncJ();
+  });
+  $('#fGps').onclick = async () => {
+    loading(true); const c = await getLoc(); loading(false);
+    if (c) { $('#fKoor').value = c; toast('Lokasi berhasil diambil.'); } else toast('Gagal mengambil lokasi. Pastikan GPS & izin lokasi aktif.','err');
+  };
+  $('#fSave').onclick = async () => {
+    const d = { id: l ? l.id : '', jenis, tanggal:$('#fTgl').value, status:$('#fSt').value, kategori:$('#fKat').value,
+      idPel:$('#fIdP').value, hpPel:$('#fHp').value, namaPel:$('#fNama').value, alamat:$('#fAl').value, paket:$('#fPkt').value,
+      odp:$('#fOdp').value, sn:$('#fSn').value, redaman:$('#fRed').value, detail:$('#fDet').value, tindakan:$('#fTin').value,
+      material:$('#fMat').value, koordinat:$('#fKoor').value };
+    if (!d.namaPel.trim() || !d.alamat.trim() || !d.detail.trim()) return toast('Lengkapi kolom bertanda *.','err');
+    loading(true);
+    try{ const r = await call('saveLaporan', S.token, d); closeModal(); toast(r.msg); if (S.page==='laporan') loadLap(); }
+    catch(e){ toast(e.message,'err'); }
+    finally{ loading(false); }
+  };
+}
+
+/* ================= PROFIL ================= */
+function pProfil(){
+  const u = S.boot.user;
+  const rows = [
+    ['ID Karyawan',u.id],['Nama Lengkap',u.nama],['Tanggal Lahir',fmtTgl(u.tglLahir)],['Jenis Kelamin',u.jk],
+    ['Jabatan',u.jabatan],['Divisi',u.divisi],['No HP',u.hp],['Email',u.email],['Alamat',u.alamat],
+    ['Tanggal Bergabung',fmtTgl(u.tglBergabung)],['Status',u.status],['Hak Akses',u.role]
+  ];
+  $('#page').innerHTML = `
+  <div class="top" style="padding-bottom:56px"><div class="phead">
+    <div class="avatar">${esc(initials(u.nama))}</div>
+    <h1>${esc(u.nama)}</h1><small>${esc(u.jabatan||'-')} · ${esc(u.id)}</small>
+  </div></div>
+  <div class="sheet">
+    <div class="card"><h3>Informasi Karyawan</h3>
+      ${rows.map(([k,v])=>`<div class="kv"><span>${k}</span><b>${esc(v||'-')}</b></div>`).join('')}
+    </div>
+    <div class="card"><h3>Jadwal Kerja</h3>
+      <div class="kv"><span>Jam Masuk</span><b>${esc(S.boot.settings.jamMasuk)}</b></div>
+      <div class="kv"><span>Jam Pulang</span><b>${esc(S.boot.settings.jamPulang)}</b></div>
+      <div class="kv"><span>Toleransi</span><b>${S.boot.settings.toleransi} menit</b></div>
+      <div class="kv"><span>Hari Kerja</span><b>${S.boot.settings.hariKerja.map(n=>HR[n%7]).join(', ')}</b></div>
+    </div>
+    <p class="muted" style="font-size:11.5px;text-align:center;margin:-2px 10px 14px">Data salah? Hubungi admin untuk memperbarui di spreadsheet.</p>
+    <button class="btn red block" id="bOutApp">${ic('logout')} Keluar</button>
+  </div>`;
+  $('#bOutApp').onclick = () => doLogout();
+}
+
+/* ================= TIM (ADMIN) ================= */
+async function pTim(){
+  $('#page').innerHTML = header('Data Karyawan', 'Status kehadiran hari ini', `<a class="ibtn" href="${esc(S.boot.sheetUrl)}" target="_blank" title="Buka spreadsheet">${ic('sheet')}</a>`) +
+    `<div class="sheet"><div id="tmBody">${skel(4)}</div></div>`;
+  try{
+    const list = await call('getTim', S.token);
+    const aktif = list.filter(e=>!/non/i.test(e.status));
+    const cnt = k => aktif.filter(e=>e.hariIni && new RegExp(k,'i').test(e.hariIni.status)).length;
+    const belum = aktif.filter(e=>!e.hariIni).length;
+    $('#tmBody').innerHTML = `
+      <div class="card"><h3>Hari Ini <small>${aktif.length} karyawan aktif</small></h3>
+        <div class="stats">
+          <div class="stat c-blue"><b>${cnt('hadir')}</b><span>Hadir</span></div>
+          <div class="stat c-org"><b>${cnt('terlambat')}</b><span>Terlambat</span></div>
+          <div class="stat c-red"><b>${belum}</b><span>Belum Absen</span></div>
+          <div class="stat c-pur"><b>${cnt('izin|cuti')}</b><span>Izin</span></div>
+          <div class="stat c-cyn"><b>${cnt('sakit')}</b><span>Sakit</span></div>
+          <div class="stat c-grn"><b>${aktif.filter(e=>e.hariIni&&e.hariIni.pulang).length}</b><span>Sudah Pulang</span></div>
+        </div></div>
+      ${list.map((e,i)=>{
+        const h = e.hariIni, st = h ? h.status : 'Belum Absen';
+        return `<div class="att">
+          <div class="att-h"><div class="avatar sm">${esc(initials(e.nama))}</div>
+            <div class="n"><b>${esc(e.nama)}</b><small>${esc(e.jabatan||'-')} · ${esc(e.id)}${/non/i.test(e.status)?' · <span style="color:var(--red)">Nonaktif</span>':''}</small></div>
+            <span class="badge ${statusClass(st)}">${esc(st)}</span></div>
+          <div class="ttab"><div class="h">Masuk</div><div class="h">Pulang</div><div class="h">Role</div>
+            <div class="v">${hm(h&&h.masuk)}</div><div class="v">${hm(h&&h.pulang)}</div><div class="v">${esc(e.role)}</div></div>
+          <details style="margin-top:10px"><summary style="font-size:12px;color:var(--p);cursor:pointer;font-weight:500">Info lengkap</summary>
+            ${[['Tanggal Lahir',fmtTgl(e.tglLahir)],['Jenis Kelamin',e.jk],['Divisi',e.divisi],['No HP',e.hp],['Email',e.email],['Alamat',e.alamat],['Bergabung',fmtTgl(e.tglBergabung)]]
+              .map(([k,v])=>`<div class="kv"><span>${k}</span><b>${esc(v||'-')}</b></div>`).join('')}
+            <button class="btn soft block" style="height:40px;margin-top:8px;font-size:13px" onclick="S.rekap.emp='${esc(e.id)}';S.rekap.mode='bulanan';go('rekap')">Lihat rekap bulanan</button>
+          </details>
+        </div>`;}).join('')}`;
+  }catch(e){ $('#tmBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+/* ================= MODAL ================= */
+function openModal(html){ $('#mbox').innerHTML = '<div class="grab"></div>' + html; $('#modal').classList.add('open'); document.body.style.overflow='hidden'; }
+function closeModal(){ $('#modal').classList.remove('open'); document.body.style.overflow=''; }
+$('#modal').addEventListener('click', e => { if (e.target.id==='modal') closeModal(); });
+
+resume();

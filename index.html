@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#5A78F0">
+<meta name="description" content="Aplikasi presensi & laporan teknisi Bara Net">
+<title>Presensi Bara Net</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bara Net">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ================= LOGIN ================= -->
+  <section id="vLogin">
+    <div class="login-top">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.2" fill="currentColor"/></svg></div>
+      <h1 id="loginCompany">Bara Net</h1>
+      <p>Aplikasi Presensi & Laporan Teknisi</p>
+    </div>
+    <form class="login-card" id="fLogin" autocomplete="off">
+      <h2>Masuk</h2>
+      <p class="muted" style="font-size:12.5px;margin-bottom:18px">Silakan login untuk melakukan presensi</p>
+      <div class="setup-box hide" id="setupBox">
+        <b>Hubungkan ke database</b>
+        URL API belum diatur. Tempel URL Web App Apps Script (diakhiri <code>/exec</code>) di bawah ini, atau isi di file <code>config.js</code>.
+        <input class="inp" id="apiInp" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+        <button type="button" class="btn pri block" id="apiSave">Simpan & Hubungkan</button>
+      </div>
+      <div class="fld">
+        <label>Nama Karyawan</label>
+        <div class="inp-ic sel-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+          <select class="inp" id="lId" required disabled><option value="">Memuat daftar karyawan…</option></select>
+        </div>
+        <div class="sync" id="lSync"><i></i><span>Menghubungkan ke server…</span></div>
+        <div class="lerr hide" id="lErr"><span id="lErrMsg"></span><button type="button" id="lRetry">Coba lagi</button></div>
+      </div>
+      <div class="fld">
+        <label>Password (Tanggal Lahir)</label>
+        <div class="inp-ic" style="position:relative">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input class="inp" id="lPw" type="password" inputmode="numeric" maxlength="6" placeholder="DDMMYY" required>
+          <button type="button" class="pw-eye" id="pwEye"><svg viewBox="0 0 24 24" style="position:static;width:20px;height:20px" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+      </div>
+      <div class="hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        <span>Password adalah tanggal lahir format <b>DDMMYY</b>. Contoh lahir 20 Januari 2002 → <b>200102</b></span></div>
+      <button class="btn pri block" style="margin-top:16px" id="bLogin">Masuk</button>
+    </form>
+    <button type="button" class="api-link" id="apiChange">Ubah koneksi server</button>
+    <p class="foot">© <span id="yr"></span> <span class="company">Bara Net</span> · Presensi Karyawan</p>
+  </section>
+
+  <!-- ================= APP ================= -->
+  <section id="vApp" class="hide">
+    <div id="page"></div>
+    <nav class="nav" id="nav"></nav>
+  </section>
+</div>
+
+<!-- modal -->
+<div class="modal" id="modal"><div class="mbox" id="mbox"></div></div>
+<div class="toast" id="toast"></div>
+<div class="loader" id="loader"><div class="spin"></div></div>
+
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
