@@ -24,6 +24,7 @@ const I = {
   refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
   cam:'<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
   img:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/>',
+  wa:'<path d="M3.5 20.5 5 16.3A8.5 8.5 0 1 1 8 19.2z"/><path d="M9 8.8c0 3.3 2.9 6.2 6.2 6.2l1.3-1.6-2-1-1 .9c-1-.4-2.3-1.7-2.7-2.7l.9-1-1-2z" fill="currentColor" stroke="none"/>',
   empty:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 14h4"/>'
 };
 const ic = (n, extra='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n]}</svg>`;
@@ -707,6 +708,7 @@ function openLapForm(l){
   const f = (id, label, val, ph='', type='text') => `<div class="fld"><label>${label}</label><input class="inp" id="${id}" type="${type}" value="${esc(val||'')}" placeholder="${ph}"></div>`;
   openModal(`
     <h2>${l ? 'Detail Laporan' : 'Laporan Baru'}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    ${l ? `<button type="button" class="btn wa block" id="fWa" style="margin-bottom:12px">${ic('wa')} Kirim Laporan ke WhatsApp</button>` : ''}
     ${l ? `<div class="hint" style="margin:0 0 14px">${ic('doc')}<span><b>${esc(l.id)}</b> · oleh ${esc(l.teknisi)}<br>Dibuat ${esc(l.dibuat)}${l.diperbarui&&l.diperbarui!==l.dibuat?' · diperbarui '+esc(l.diperbarui):''}</span></div>` : ''}
     <div class="seg" id="fJenis">${o.jenis.map(j=>`<button data-v="${j}" class="${v.jenis===j?'on':''}">${j==='Maintenance'?'Maintenance':'Pemasangan'}</button>`).join('')}</div>
     <div class="row2">
@@ -763,6 +765,7 @@ function openLapForm(l){
     }
     loading(false); renderP();
   };
+  if ($('#fWa')) $('#fWa').onclick = () => openWaShare(l, []);
   $('#pCam').onchange = e => addFiles(e.target.files);
   $('#pGal').onchange = e => addFiles(e.target.files);
   const syncJ = () => {
@@ -789,9 +792,85 @@ function openLapForm(l){
     if (!d.namaPel.trim() || !d.alamat.trim() || !d.detail.trim()) return toast('Lengkapi kolom bertanda *.','err');
     if (WAJIBF && !P.lama.length && !P.baru.length) return toast('Foto bukti wajib dilampirkan (minimal 1 foto).','err');
     loading(true, P.baru.length ? `Mengunggah ${P.baru.length} foto…` : '');
-    try{ const r = await call('saveLaporan', S.token, d); closeModal(); toast(r.msg); if (S.page==='laporan') loadLap(); }
+    try{
+      const r = await call('saveLaporan', S.token, d);
+      const files = P.baru.map((u,i) => dataUrlToFile(u, `${r.id}_${i+1}.jpg`));
+      closeModal(); toast(r.msg); if (S.page==='laporan') loadLap();
+      if (r.lap) setTimeout(() => openWaShare(r.lap, files, true), 350);
+    }
     catch(e){ toast(e.message,'err'); }
     finally{ loading(false); }
+  };
+}
+
+/* ================= KIRIM KE WHATSAPP ================= */
+const normWa = v => { let n = String(v||'').replace(/\D/g,''); if (!n) return ''; if (n[0]==='0') n = '62'+n.slice(1); else if (n[0]==='8') n = '62'+n; return n.length >= 10 ? n : ''; };
+function waText(l){
+  const company = (S.boot.settings.company || 'Bara Net').toUpperCase();
+  const mtc = l.jenis === 'Maintenance';
+  const L = [];
+  L.push(`*LAPORAN ${mtc ? 'MAINTENANCE' : 'PEMASANGAN BARU'} — ${company}*`);
+  L.push('');
+  L.push(`🆔 ID Laporan : ${l.id}`);
+  L.push(`📅 Tanggal    : ${fmtTgl(l.tanggal)}`);
+  L.push(`📌 Status     : *${l.status}*`);
+  L.push('');
+  L.push('*Data Pelanggan*');
+  L.push(`👤 Nama   : ${l.namaPel}${l.idPel ? ' (' + l.idPel + ')' : ''}`);
+  if (l.hpPel) L.push(`📞 No HP  : ${l.hpPel}`);
+  L.push(`🏠 Alamat : ${l.alamat}`);
+  if (l.paket) L.push(`📦 Paket  : ${l.paket}`);
+  if (mtc && l.kategori) L.push(`⚠️ Gangguan : ${l.kategori}`);
+  const teknis = [l.odp && `ODP: ${l.odp}`, l.sn && `SN: ${l.sn}`, l.redaman && `Redaman: ${l.redaman} dBm`].filter(Boolean);
+  if (teknis.length) { L.push(''); L.push('*Data Teknis*'); teknis.forEach(t => L.push('• ' + t)); }
+  L.push('');
+  L.push(`*${mtc ? 'Keluhan / Gangguan' : 'Detail Pemasangan'}*`);
+  L.push(l.detail || '-');
+  if (l.tindakan) { L.push(''); L.push('*Tindakan / Hasil*'); L.push(l.tindakan); }
+  if (l.material) { L.push(''); L.push(`🧰 Material : ${l.material}`); }
+  if (l.koordinat) { L.push(''); L.push(`📍 Lokasi : https://maps.google.com/?q=${String(l.koordinat).replace(/\s+/g,"")}`); }
+  if (l.foto && l.foto.length) { L.push(''); L.push(`📷 *Foto Bukti (${l.foto.length})*`); l.foto.forEach((u,i) => L.push(`${i+1}. ${u}`)); }
+  L.push('');
+  L.push(`👷 Teknisi : ${l.teknisi || S.boot.user.nama}`);
+  L.push(`_Dikirim dari Aplikasi Presensi ${S.boot.settings.company || 'Bara Net'}_`);
+  return L.join('\n');
+}
+function dataUrlToFile(u, name){
+  const [h, b64] = u.split(','); const bin = atob(b64); const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new File([arr], name, { type: (h.match(/data:(.*?);/)||[])[1] || 'image/jpeg' });
+}
+function openWa(num, text){
+  const url = num ? `https://wa.me/${num}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(url, '_blank', 'noopener') || (location.href = url);
+}
+function openWaShare(l, files, afterSave){
+  const text = waText(l);
+  const admin = S.boot.settings.waLaporan;
+  const pel = normWa(l.hpPel);
+  const canFiles = files && files.length && navigator.canShare && navigator.canShare({ files, text });
+  openModal(`
+    <h2>Kirim ke WhatsApp<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    ${afterSave ? `<div class="hint" style="margin:0 0 14px;background:var(--grn-s);color:#15803D">${ic('doc')}<span>Laporan <b>${esc(l.id)}</b> tersimpan. Kirim sekarang ke WhatsApp?</span></div>` : ''}
+    <div class="wa-prev" id="waPrev">${esc(text)}</div>
+    <div class="wa-opts">
+      ${canFiles ? `<button class="btn wa block" id="waFiles">${ic('wa')} Kirim + ${files.length} Foto <small>(pilih WhatsApp)</small></button>` : ''}
+      <button class="btn ${canFiles ? 'wa-soft' : 'wa'} block" id="waPick">${ic('wa')} Pilih Kontak / Grup WhatsApp</button>
+      ${admin ? `<button class="btn wa-soft block" id="waAdmin">${ic('wa')} Kirim ke Admin/NOC <small>+${esc(admin)}</small></button>` : ''}
+      ${pel ? `<button class="btn wa-soft block" id="waPel">${ic('wa')} Kirim ke Pelanggan <small>+${esc(pel)}</small></button>` : ''}
+      <button class="btn ghost block" id="waCopy">${ic('doc')} Salin Teks Laporan</button>
+    </div>
+    <p class="muted" style="font-size:11.5px;text-align:center;margin-top:10px">Foto bukti ikut terkirim sebagai link Google Drive di dalam pesan.</p>`);
+  $('#waPick').onclick = () => openWa('', text);
+  if ($('#waAdmin')) $('#waAdmin').onclick = () => openWa(admin, text);
+  if ($('#waPel')) $('#waPel').onclick = () => openWa(pel, text);
+  if ($('#waFiles')) $('#waFiles').onclick = async () => {
+    try { await navigator.share({ files, text }); }
+    catch(e){ if (e.name !== 'AbortError') { toast('Berbagi foto tidak didukung, mengirim teks saja.','warn'); openWa('', text); } }
+  };
+  $('#waCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Teks laporan disalin.'); }
+    catch(e){ const r = document.createRange(); r.selectNodeContents($('#waPrev')); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); toast('Tekan Salin pada teks yang terpilih.','warn'); }
   };
 }
 
