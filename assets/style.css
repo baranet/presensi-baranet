@@ -1,5 +1,5 @@
 :root{
-  color-scheme: light only;
+  color-scheme: only light;
   --p:#5A78F0; --p2:#4A66DB; --ps:#E9EEFF; --bg:#EEF1FA; --card:#FFFFFF;
   --tx:#1F2A44; --mut:#8A93A8; --ln:#EDF0F7;
   --blue:#5A78F0; --blue-s:#EAF0FF;
@@ -13,7 +13,7 @@
   --r:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
-html,body{background:var(--bg);color:var(--tx);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;min-height:100%}
+html,body{color-scheme:only light;forced-color-adjust:none;-webkit-text-size-adjust:100%;background:var(--bg);color:var(--tx);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;min-height:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
 .wrap{max-width:480px;margin:0 auto;min-height:100vh;position:relative;background:var(--bg)}
@@ -228,3 +228,35 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12px;min-width:420px}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--org);display:inline-block}
 .sync.ok i{background:var(--grn)}
 .api-link{display:block;width:100%;text-align:center;color:var(--p);font-size:12px;margin:18px 0 0;text-decoration:underline;cursor:pointer;background:none;position:relative;z-index:3}
+/* selfie */
+.cam-head{display:flex;justify-content:space-between;align-items:center;margin:-6px 2px 12px}
+.cam-head b{font-size:24px;font-weight:600;display:block;line-height:1.2}
+.cam-head span{font-size:12px;color:var(--mut)}
+.cam{position:relative;width:100%;aspect-ratio:4/5;max-height:56vh;margin:0 auto;border-radius:20px;overflow:hidden;background:#1F2A44}
+.cam video,.cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cam video{transform:scaleX(-1)}
+.cam img{display:none}
+.cam.shot img{display:block}
+.cam.shot video,.cam.shot .cam-frame{display:none}
+.cam-frame{position:absolute;left:50%;top:44%;width:58%;aspect-ratio:3/4;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.75);border-radius:50%;pointer-events:none}
+.cam-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#fff;font-size:13px;padding:24px;background:rgba(31,42,68,.55)}
+.cam.nocam .cam-frame{display:none}
+.cam-loc{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mut);margin-top:10px;justify-content:center;flex-wrap:wrap;text-align:center}
+.cam-loc.ok{color:var(--grn)}
+.cam-loc svg{flex:none}
+.thumbs{display:flex;gap:8px;margin-top:10px}
+.thumb{position:relative;width:64px;height:80px;border-radius:10px;overflow:hidden;background:var(--ps);display:block}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb span{position:absolute;left:0;right:0;bottom:0;font-size:9.5px;color:#fff;background:rgba(14,26,43,.6);text-align:center;padding:2px 0}
+.thumb.noimg::before{content:"📷";position:absolute;inset:0 0 14px;display:grid;place-items:center;font-size:22px;opacity:.6}
+/* ===== Kunci mode terang: abaikan dark mode bawaan HP/browser ===== */
+html,body,.wrap,.sheet,.card,.att,.lap,.list,.tile,.mbox,.nav,.login-card,.toast{color-scheme:only light}
+input,select,textarea,option{color-scheme:only light;background-color:#F8F9FD;color:#1F2A44;-webkit-text-fill-color:#1F2A44}
+input::placeholder,textarea::placeholder{color:#A0A8BC;-webkit-text-fill-color:#A0A8BC}
+option{background:#fff;color:#1F2A44}
+@media (prefers-color-scheme: dark){
+  :root{color-scheme:only light}
+  html,body{background:#EEF1FA!important;color:#1F2A44!important}
+  .card,.att,.lap,.list,.tile,.mbox,.nav,.login-card,.toast,.chip{background-color:#fff!important}
+  .inp{background-color:#F8F9FD!important;color:#1F2A44!important}
+}

@@ -22,6 +22,7 @@ const I = {
   pin:'<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
   search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
+  cam:'<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
   empty:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 14h4"/>'
 };
 const ic = (n, extra='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n]}</svg>`;
@@ -107,6 +108,8 @@ function getLoc(){
       () => res(''), { enableHighAccuracy:true, timeout:8000, maximumAge:30000 });
   });
 }
+const driveId = u => { const m = String(u||'').match(/\/d\/([\w-]{10,})|[?&]id=([\w-]{10,})/); return m ? (m[1]||m[2]) : ''; };
+const fotoThumb = (u, lbl) => { const id = driveId(u); return id ? `<a class="thumb" href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w240" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg');this.remove()"><span>${lbl}</span></a>` : ''; };
 const mapLink = c => c ? `<a href="https://maps.google.com/?q=${encodeURIComponent(c)}" target="_blank" style="color:var(--p)">Lihat peta</a>` : '';
 
 /* ================= LOGIN ================= */
@@ -296,6 +299,7 @@ function renderHome(h){
         <div class="v" style="color:var(--grn)">${hm(r&&r.masuk)}</div>
         <div class="v" style="color:var(--org)">${hm(r&&r.pulang)}</div>
       </div>
+      ${r && (r.fotoMasuk||r.fotoPulang) ? `<div class="thumbs">${fotoThumb(r.fotoMasuk,'Masuk')}${fotoThumb(r.fotoPulang,'Pulang')}</div>` : ''}
       <div class="today-foot">
         <div style="font-size:12px" class="muted">
           Jadwal: <b style="color:var(--tx)">${esc(st.jamMasuk)} – ${esc(st.jamPulang)}</b><br>
@@ -354,24 +358,132 @@ function renderHome(h){
 }
 const toMin = t => { const m = String(t||'').match(/(\d{1,2})[:.](\d{2})/); return m ? (+m[1])*60 + (+m[2]) : 0; };
 
+/* ================= SELFIE ================= */
+const CAM = { stream:null, foto:null, loc:'' };
+function stopCam(){
+  if (CAM.stream) { CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; }
+}
+async function startCam(){
+  stopCam();
+  const v = $('#camVideo');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+  CAM.stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ideal:720}, height:{ideal:960} }, audio:false });
+  v.srcObject = CAM.stream;
+  await v.play().catch(()=>{});
+}
+/* Gambar sumber (video/gambar) ke canvas persegi 4:5, beri watermark, kompres JPEG */
+function makePhoto(src, sw, sh, mirror, jenis){
+  const W = 600, H = 750;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const r = Math.max(W / sw, H / sh), dw = sw * r, dh = sh * r;
+  g.save();
+  if (mirror) { g.translate(W, 0); g.scale(-1, 1); }
+  g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  g.restore();
+  // watermark
+  const d = now();
+  const lines = [
+    `${S.boot.user.nama} · ${jenis === 'MASUK' ? 'ABSEN MASUK' : 'ABSEN PULANG'}`,
+    wib(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'}) + ' · ' + wib(d,{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).replace(/\./g,':') + ' WIB',
+    CAM.loc ? '📍 ' + CAM.loc : '📍 Lokasi tidak tersedia'
+  ];
+  const grd = g.createLinearGradient(0, H - 150, 0, H);
+  grd.addColorStop(0, 'rgba(14,26,43,0)'); grd.addColorStop(1, 'rgba(14,26,43,.78)');
+  g.fillStyle = grd; g.fillRect(0, H - 150, W, 150);
+  g.fillStyle = '#5A78F0'; g.fillRect(22, H - 112, 5, 90);
+  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  g.font = '600 24px Poppins, Arial, sans-serif'; g.fillText(lines[0], 40, H - 86, W - 60);
+  g.font = '400 19px Poppins, Arial, sans-serif'; g.fillText(lines[1], 40, H - 56, W - 60);
+  g.fillText(lines[2], 40, H - 28, W - 60);
+  g.font = '700 18px Poppins, Arial, sans-serif'; g.textAlign = 'right';
+  g.fillText((S.boot.settings.company || 'Bara Net').toUpperCase(), W - 22, 38);
+  return c.toDataURL('image/jpeg', 0.72);
+}
+function showPreview(dataUrl){
+  CAM.foto = dataUrl;
+  $('#camPrev').src = dataUrl;
+  $('#camBox').classList.add('shot');
+  $('#bShot').classList.add('hide'); $('#bRetake').classList.remove('hide');
+  $('#bConf').disabled = false;
+  stopCam();
+}
+function camFallback(msg){
+  $('#camBox').classList.add('nocam');
+  $('#camMsg').innerHTML = esc(msg) + '<br><b>Ketuk tombol di bawah untuk membuka kamera.</b>';
+  $('#bShot').classList.add('hide'); $('#bFile').classList.remove('hide');
+}
+
 function doAbsen(jenis){
   const lbl = jenis==='MASUK' ? 'Absen Masuk' : 'Absen Pulang';
-  const t = wib(now(),{hour:'2-digit',minute:'2-digit',hour12:false}).replace('.',':');
+  const wajib = S.boot.settings.wajibSelfie !== false;
+  CAM.foto = null; CAM.loc = '';
   openModal(`
-    <h2>${lbl}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
-    <div style="text-align:center;padding:6px 0 18px">
-      <div style="width:80px;height:80px;border-radius:24px;margin:0 auto 12px;display:grid;place-items:center;background:${jenis==='MASUK'?'var(--ps)':'var(--org-s)'};color:${jenis==='MASUK'?'var(--p)':'var(--org)'}">${ic(jenis==='MASUK'?'in':'out','width="36" height="36"')}</div>
-      <div style="font-size:30px;font-weight:600">${t}</div>
-      <div class="muted" style="font-size:12.5px">${wib(now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
-      <div class="muted" style="font-size:12px;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:4px">${ic('pin','width="14"')} Lokasi GPS akan dicatat ${S.boot.settings.wajibGps?'(wajib)':'(jika diizinkan)'}</div>
+    <h2>${lbl}<button class="x" id="camClose">${ic('x','width="18"')}</button></h2>
+    <div class="cam-head">
+      <div><b id="camClock">--:--</b><span>${wib(now(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>
+      <span class="badge ${jenis==='MASUK'?'b-blue':'b-terlambat'}">${jenis==='MASUK'?'Masuk':'Pulang'}</span>
     </div>
-    <button class="btn ${jenis==='MASUK'?'pri':'pri'} block" id="bConf">Konfirmasi ${lbl}</button>`);
+    <div class="cam" id="camBox">
+      <video id="camVideo" playsinline muted autoplay></video>
+      <img id="camPrev" alt="Selfie">
+      <div class="cam-frame"></div>
+      <div class="cam-msg" id="camMsg">Membuka kamera…</div>
+    </div>
+    <div class="cam-loc" id="camLoc">${ic('pin','width="14"')} <span>Mengambil lokasi GPS…</span></div>
+    <input type="file" id="camFile" accept="image/*" capture="user" class="hide">
+    <div class="btns" style="margin:12px 0 10px">
+      <button class="btn soft" id="bShot">${ic('cam')} Ambil Selfie</button>
+      <button class="btn soft hide" id="bFile">${ic('cam')} Buka Kamera</button>
+      <button class="btn ghost hide" id="bRetake">${ic('refresh')} Ulangi</button>
+      <button class="btn pri" id="bConf" ${wajib?'disabled':''}>Kirim ${lbl}</button>
+    </div>
+    <p class="muted" style="font-size:11.5px;text-align:center">${wajib?'Selfie <b>wajib</b>. Pastikan wajah terlihat jelas.':'Selfie opsional.'} Foto disimpan bersama data absensi.</p>`);
+  const close = () => { stopCam(); clearInterval(ct); closeModal(); };
+  $('#camClose').onclick = close;
+  MODAL_ON_CLOSE = () => { stopCam(); clearInterval(ct); };
+  const tickC = () => { const el=$('#camClock'); if(el) el.textContent = wib(now(),{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).replace(/\./g,':'); };
+  tickC(); const ct = setInterval(tickC, 1000);
+
+  getLoc().then(l => {
+    CAM.loc = l;
+    const el = $('#camLoc'); if (!el) return;
+    el.classList.toggle('ok', !!l);
+    el.querySelector('span').innerHTML = l ? 'Lokasi: ' + esc(l) + ' · ' + mapLink(l) : (S.boot.settings.wajibGps ? 'Lokasi GPS wajib — izinkan akses lokasi' : 'Lokasi tidak tersedia (opsional)');
+  });
+
+  startCam().then(() => { $('#camMsg').classList.add('hide'); })
+    .catch(e => camFallback(e && e.name === 'NotAllowedError'
+      ? 'Izin kamera ditolak. Aktifkan izin kamera untuk situs ini di pengaturan browser.'
+      : 'Kamera langsung tidak tersedia di perangkat/browser ini.'));
+
+  $('#bShot').onclick = () => {
+    const v = $('#camVideo');
+    if (!v.videoWidth) return toast('Kamera belum siap, tunggu sebentar.','warn');
+    showPreview(makePhoto(v, v.videoWidth, v.videoHeight, true, jenis));
+  };
+  $('#bFile').onclick = () => $('#camFile').click();
+  $('#camFile').onchange = e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => { showPreview(makePhoto(img, img.naturalWidth, img.naturalHeight, false, jenis)); URL.revokeObjectURL(img.src); };
+    img.onerror = () => toast('Gagal membaca foto. Coba lagi.','err');
+    img.src = URL.createObjectURL(f);
+  };
+  $('#bRetake').onclick = () => {
+    CAM.foto = null; $('#camBox').classList.remove('shot'); $('#bRetake').classList.add('hide');
+    if (wajib) $('#bConf').disabled = true;
+    if ($('#camBox').classList.contains('nocam')) { $('#bFile').classList.remove('hide'); $('#camFile').value=''; $('#camFile').click(); }
+    else { $('#bShot').classList.remove('hide'); $('#camMsg').classList.remove('hide'); $('#camMsg').textContent='Membuka kamera…';
+      startCam().then(()=>$('#camMsg').classList.add('hide')).catch(()=>camFallback('Kamera tidak dapat dibuka ulang.')); }
+  };
   $('#bConf').onclick = async () => {
+    if (wajib && !CAM.foto) return toast('Ambil selfie terlebih dahulu.','err');
+    if (S.boot.settings.wajibGps && !CAM.loc) { loading(true); CAM.loc = await getLoc(); loading(false); }
     loading(true);
     try{
-      const loc = await getLoc();
-      const r = await call('absen', S.token, jenis, loc);
-      closeModal(); toast(r.msg, r.warn ? 'warn' : 'ok'); loadHome();
+      const r = await call('absen', S.token, jenis, CAM.loc, CAM.foto || '');
+      close(); toast(r.msg, r.warn ? 'warn' : 'ok'); loadHome();
     }catch(e){ toast(e.message,'err'); }
     finally{ loading(false); }
   };
@@ -498,6 +610,7 @@ function renderRekap(d){
         <span class="badge ${statusClass(r.status)}">${esc(r.status)}</span>
         <span class="muted" style="font-size:11.5px">${esc(r.durasi||'')}</span>
       </div>
+      ${(r.fotoMasuk||r.fotoPulang) ? `<div class="thumbs">${fotoThumb(r.fotoMasuk,'Masuk')}${fotoThumb(r.fotoPulang,'Pulang')}</div>` : ''}
       ${r.ket ? `<div class="ket">📝 ${esc(r.ket)}</div>` : ''}
       ${(r.lokMasuk||r.lokPulang) ? `<div class="ket">📍 ${r.lokMasuk?'Masuk: '+mapLink(r.lokMasuk):''} ${r.lokPulang?' · Pulang: '+mapLink(r.lokPulang):''}</div>` : ''}
     </div>`).join('');
@@ -676,7 +789,8 @@ async function pTim(){
 
 /* ================= MODAL ================= */
 function openModal(html){ $('#mbox').innerHTML = '<div class="grab"></div>' + html; $('#modal').classList.add('open'); document.body.style.overflow='hidden'; }
-function closeModal(){ $('#modal').classList.remove('open'); document.body.style.overflow=''; }
+let MODAL_ON_CLOSE = null;
+function closeModal(){ if (MODAL_ON_CLOSE) { const f = MODAL_ON_CLOSE; MODAL_ON_CLOSE = null; f(); } $('#modal').classList.remove('open'); document.body.style.overflow=''; }
 $('#modal').addEventListener('click', e => { if (e.target.id==='modal') closeModal(); });
 
 resume();
