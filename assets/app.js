@@ -23,6 +23,7 @@ const I = {
   search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/>',
   cam:'<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
+  img:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/>',
   empty:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 14h4"/>'
 };
 const ic = (n, extra='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n]}</svg>`;
@@ -86,7 +87,10 @@ function toast(msg, type='ok'){
   requestAnimationFrame(()=> t.classList.add('show'));
   clearTimeout(tT); tT = setTimeout(()=> t.classList.remove('show'), 4200);
 }
-const loading = on => $('#loader').classList.toggle('show', !!on);
+const loading = (on, text) => {
+  $('#loader').classList.toggle('show', !!on);
+  const t = $('#loaderText'); if (t) t.textContent = on && text ? text : '';
+};
 function statusClass(s){
   s = String(s||'').toLowerCase();
   if (s.includes('terlambat')) return 'b-terlambat';
@@ -199,6 +203,7 @@ function startApp(boot){
   S.boot = boot;
   S.offset = boot.serverNow - Date.now();
   S.rekap.ref = boot.today;
+  S.rekap.emp = boot.user.id;
   S.lap.bulan = boot.today.slice(0,7);
   document.querySelectorAll('.company').forEach(e=> e.textContent = boot.settings.company);
   $('#vLogin').classList.add('hide');
@@ -400,6 +405,41 @@ function makePhoto(src, sw, sh, mirror, jenis){
   g.fillText((S.boot.settings.company || 'Bara Net').toUpperCase(), W - 22, 38);
   return c.toDataURL('image/jpeg', 0.72);
 }
+/* Foto bukti laporan: perkecil (maks 1280px), watermark, kompres JPEG */
+function loadImg(file){
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error('format foto tidak didukung'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function makeEvidence(file, info){
+  const img = await loadImg(file);
+  const MAX = 1280, sc = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.round(img.naturalWidth * sc), H = Math.round(img.naturalHeight * sc);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, W, H); URL.revokeObjectURL(img.src);
+  const fs = Math.max(14, Math.round(W / 40)), lh = Math.round(fs * 1.45), pad = Math.round(fs * 0.9);
+  const d = now();
+  const lines = [
+    `${info.jenis.toUpperCase()} · ${info.id}${info.pel ? ' · ' + info.pel : ''}`,
+    `${wib(d,{day:'numeric',month:'long',year:'numeric'})} ${wib(d,{hour:'2-digit',minute:'2-digit',hour12:false}).replace('.',':')} WIB · Teknisi: ${S.boot.user.nama}`,
+    info.koor ? `📍 ${info.koor}` : '📍 Lokasi tidak tersedia'
+  ];
+  const bh = lh * lines.length + pad * 2;
+  g.fillStyle = 'rgba(14,26,43,.62)'; g.fillRect(0, H - bh, W, bh);
+  g.fillStyle = '#5A78F0'; g.fillRect(0, H - bh, Math.max(4, fs / 3), bh);
+  g.fillStyle = '#fff'; g.textBaseline = 'top';
+  lines.forEach((t, i) => { g.font = `${i ? 400 : 600} ${fs}px Poppins, Arial, sans-serif`; g.fillText(t, pad + fs / 2, H - bh + pad + i * lh, W - pad * 3); });
+  g.font = `700 ${fs}px Poppins, Arial, sans-serif`; g.textAlign = 'right'; g.textBaseline = 'top';
+  g.fillStyle = 'rgba(14,26,43,.45)'; const tw = g.measureText((S.boot.settings.company||'Bara Net').toUpperCase()).width;
+  g.fillRect(W - tw - pad * 2, 0, tw + pad * 2, fs + pad * 1.4);
+  g.fillStyle = '#fff'; g.fillText((S.boot.settings.company||'Bara Net').toUpperCase(), W - pad, pad * 0.7);
+  return c.toDataURL('image/jpeg', 0.74);
+}
+
 function showPreview(dataUrl){
   CAM.foto = dataUrl;
   $('#camPrev').src = dataUrl;
@@ -521,7 +561,9 @@ function openIzin(){
 /* ================= REKAP ================= */
 function pRekap(){
   const R = S.rekap;
-  $('#page').innerHTML = header('Rekap Absensi', S.boot.isAdmin ? 'Seluruh karyawan' : esc(S.boot.user.nama)) + `
+  if (!R.emp) R.emp = S.boot.user.id;
+  if (!S.boot.isAdmin) R.emp = S.boot.user.id;
+  $('#page').innerHTML = header('Rekap Absensi', 'Rekap per karyawan') + `
   <div class="sheet">
     <div class="seg" id="rkMode">
       ${['harian','mingguan','bulanan'].map(m=>`<button data-m="${m}" class="${R.mode===m?'on':''}">${m[0].toUpperCase()+m.slice(1)}</button>`).join('')}
@@ -530,7 +572,7 @@ function pRekap(){
       ${R.mode==='bulanan'
         ? `<input type="month" class="inp" id="rkRef" value="${R.ref.slice(0,7)}">`
         : `<input type="date" class="inp" id="rkRef" value="${R.ref}">`}
-      ${S.boot.isAdmin ? `<select class="inp" id="rkEmp"><option value="">Semua karyawan</option></select>` : ''}
+      ${S.boot.isAdmin ? `<select class="inp" id="rkEmp"><option value="${esc(R.emp)}">Memuat…</option></select>` : ''}
     </div>
     <div id="rkBody">${skel(3)}</div>
   </div>`;
@@ -545,8 +587,8 @@ async function loadRekap(){
   try{
     const d = await call('getRekap', S.token, R.mode, R.ref, R.emp);
     const sel = $('#rkEmp');
-    if (sel && sel.options.length <= 1) {
-      sel.innerHTML = '<option value="">Semua karyawan</option>' + d.karyawan.map(k=>`<option value="${esc(k.id)}">${esc(k.nama)}</option>`).join('');
+    if (sel && sel.options.length <= 1 && d.karyawan.length) {
+      sel.innerHTML = d.karyawan.map(k=>`<option value="${esc(k.id)}">${esc(k.nama)}${k.id===S.boot.user.id?' (Saya)':''}</option>`).join('');
       sel.value = R.emp;
     }
     renderRekap(d);
@@ -554,8 +596,13 @@ async function loadRekap(){
 }
 function renderRekap(d){
   const t = d.totals;
-  const multi = d.summary.length > 1;
+  const k = d.target || d.summary[0] || {};
   let html = `
+  <div class="att" style="margin-bottom:14px">
+    <div class="att-h" style="margin-bottom:0"><div class="avatar sm">${esc(initials(k.nama))}</div>
+      <div class="n"><b>${esc(k.nama||'-')}</b><small>${esc(k.jabatan||'')} · ${esc(k.id||'')}</small></div>
+      <span class="badge b-blue">${durStr(k.menit||0)}</span></div>
+  </div>
   <div class="card">
     <h3>${esc(d.label)} <small>${d.hariKerja} hari kerja</small></h3>
     <div class="stats">
@@ -575,22 +622,6 @@ function renderRekap(d){
       <div class="stat c-blue"><b>${t.lapSelesai}</b><span>Selesai</span></div>
     </div>
   </div>`;
-
-  if (multi) {
-    html += `<div class="sec-title">Ringkasan per Karyawan</div>` + d.summary.map(s => `
-      <div class="att">
-        <div class="att-h"><div class="avatar sm">${esc(initials(s.nama))}</div>
-          <div class="n"><b>${esc(s.nama)}</b><small>${esc(s.jabatan||s.id)}</small></div>
-          <span class="badge b-blue">${durStr(s.menit)}</span></div>
-        <div class="mini">
-          <div class="c-blue"><b>${s.hadir}</b><span>Hadir</span></div>
-          <div class="c-org"><b>${s.terlambat}</b><span>Telat</span></div>
-          <div class="c-pur"><b>${s.izin}</b><span>Izin</span></div>
-          <div class="c-cyn"><b>${s.sakit}</b><span>Sakit</span></div>
-          <div class="c-red"><b>${s.alpa}</b><span>Alpa</span></div>
-        </div>
-      </div>`).join('');
-  }
 
   html += `<div class="sec-title">Detail Absensi (${d.records.length})</div>`;
   if (!d.records.length) html += `<div class="empty">${ic('empty')}<br>Belum ada data absensi pada periode ini.</div>`;
@@ -662,6 +693,7 @@ async function loadLap(){
         <div class="meta">
           <span>${l.jenis==='Maintenance'?'🛠️':'📶'} ${esc(l.jenis)}${l.kategori?' · '+esc(l.kategori):''}</span>
           <span>📅 ${esc(l.tglLabel)}</span>
+          ${l.foto && l.foto.length ? `<span>📷 ${l.foto.length} foto</span>` : ''}
           ${S.boot.isAdmin?`<span>👷 ${esc(l.teknisi)}</span>`:''}
         </div>
       </button>`).join('');
@@ -690,6 +722,12 @@ function openLapForm(l){
     <div class="fld"><label id="lDet">Detail Pekerjaan / Keluhan *</label><textarea class="inp" id="fDet" placeholder="Jelaskan pekerjaan atau keluhan pelanggan">${esc(v.detail||'')}</textarea></div>
     <div class="fld"><label>Tindakan / Hasil</label><textarea class="inp" id="fTin" placeholder="Apa yang dikerjakan & hasilnya">${esc(v.tindakan||'')}</textarea></div>
     ${f('fMat','Material Digunakan',v.material,'Kabel drop 80m, ONT 1, Patchcord 1')}
+    <div class="fld"><label id="lFoto">Foto Bukti</label>
+      <div class="pgrid" id="pGrid"></div>
+      <p class="muted" id="pHint" style="font-size:11.5px;margin-top:6px"></p>
+      <input type="file" id="pCam" accept="image/*" capture="environment" class="hide">
+      <input type="file" id="pGal" accept="image/*" multiple class="hide">
+    </div>
     <div class="fld"><label>Koordinat Lokasi</label>
       <div style="display:flex;gap:8px"><input class="inp" id="fKoor" value="${esc(v.koordinat||'')}" placeholder="-6.2,106.8">
       <button type="button" class="btn soft" id="fGps" style="flex:none;padding:0 14px;height:46px">${ic('pin')}</button></div>
@@ -697,10 +735,44 @@ function openLapForm(l){
     </div>
     <button class="btn pri block" id="fSave" style="margin-top:6px">${l?'Simpan Perubahan':'Simpan Laporan'}</button>`);
   let jenis = v.jenis;
+  const MAXF = S.boot.settings.maxFotoLap || 6, WAJIBF = S.boot.settings.wajibFotoLap !== false;
+  const P = { lama: (l && l.foto) ? l.foto.slice() : [], baru: [] };
+  const renderP = () => {
+    const n = P.lama.length + P.baru.length;
+    $('#pGrid').innerHTML =
+      P.lama.map((u,i)=>`<div class="pitem">${fotoThumb(u, 'Foto ' + (i+1))}<button type="button" class="pdel" data-t="lama" data-i="${i}">×</button></div>`).join('') +
+      P.baru.map((d,i)=>`<div class="pitem"><a class="thumb"><img src="${d}" alt=""><span>Baru</span></a><button type="button" class="pdel" data-t="baru" data-i="${i}">×</button></div>`).join('') +
+      (n < MAXF ? `<button type="button" class="padd" id="pAddCam">${ic('cam')}<span>Kamera</span></button>
+                   <button type="button" class="padd" id="pAddGal">${ic('img')}<span>Galeri</span></button>` : '');
+    $('#lFoto').innerHTML = `Foto Bukti ${WAJIBF?'*':''} <span class="muted">(${n}/${MAXF})</span>`;
+    $('#pGrid').querySelectorAll('.pdel').forEach(b => b.onclick = () => { P[b.dataset.t].splice(+b.dataset.i,1); renderP(); });
+    if ($('#pAddCam')) $('#pAddCam').onclick = () => { $('#pCam').value=''; $('#pCam').click(); };
+    if ($('#pAddGal')) $('#pAddGal').onclick = () => { $('#pGal').value=''; $('#pGal').click(); };
+  };
+  const addFiles = async files => {
+    const list = Array.from(files || []).filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+    const room = MAXF - P.lama.length - P.baru.length;
+    if (list.length > room) toast(`Maksimal ${MAXF} foto. ${list.length - room} foto tidak ditambahkan.`, 'warn');
+    if (!list.length) return;
+    loading(true);
+    let koor = $('#fKoor').value.trim();
+    if (!koor) { koor = await getLoc(); if (koor) $('#fKoor').value = koor; }
+    for (const f of list.slice(0, room)) {
+      try { P.baru.push(await makeEvidence(f, { id: l ? l.id : 'Laporan baru', jenis, pel: $('#fNama').value.trim(), koor })); }
+      catch(e){ toast('Gagal memproses foto: ' + e.message, 'err'); }
+    }
+    loading(false); renderP();
+  };
+  $('#pCam').onchange = e => addFiles(e.target.files);
+  $('#pGal').onchange = e => addFiles(e.target.files);
   const syncJ = () => {
     $('#wKat').classList.toggle('hide', jenis!=='Maintenance');
     $('#lDet').textContent = jenis==='Maintenance' ? 'Keluhan / Gangguan *' : 'Detail Pemasangan *';
+    $('#pHint').textContent = jenis==='Maintenance'
+      ? 'Saran: foto kondisi sebelum & sesudah perbaikan, perangkat, dan hasil tes kecepatan/redaman.'
+      : 'Saran: foto rumah pelanggan, ONT/router terpasang, ODP, redaman, dan hasil tes kecepatan.';
   };
+  renderP();
   syncJ();
   $('#fJenis').querySelectorAll('button').forEach(b => b.onclick = () => {
     jenis = b.dataset.v; $('#fJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); syncJ();
@@ -713,9 +785,10 @@ function openLapForm(l){
     const d = { id: l ? l.id : '', jenis, tanggal:$('#fTgl').value, status:$('#fSt').value, kategori:$('#fKat').value,
       idPel:$('#fIdP').value, hpPel:$('#fHp').value, namaPel:$('#fNama').value, alamat:$('#fAl').value, paket:$('#fPkt').value,
       odp:$('#fOdp').value, sn:$('#fSn').value, redaman:$('#fRed').value, detail:$('#fDet').value, tindakan:$('#fTin').value,
-      material:$('#fMat').value, koordinat:$('#fKoor').value };
+      material:$('#fMat').value, koordinat:$('#fKoor').value, fotoLama: P.lama, fotoBaru: P.baru };
     if (!d.namaPel.trim() || !d.alamat.trim() || !d.detail.trim()) return toast('Lengkapi kolom bertanda *.','err');
-    loading(true);
+    if (WAJIBF && !P.lama.length && !P.baru.length) return toast('Foto bukti wajib dilampirkan (minimal 1 foto).','err');
+    loading(true, P.baru.length ? `Mengunggah ${P.baru.length} foto…` : '');
     try{ const r = await call('saveLaporan', S.token, d); closeModal(); toast(r.msg); if (S.page==='laporan') loadLap(); }
     catch(e){ toast(e.message,'err'); }
     finally{ loading(false); }

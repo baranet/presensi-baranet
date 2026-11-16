@@ -260,3 +260,13 @@ option{background:#fff;color:#1F2A44}
   .card,.att,.lap,.list,.tile,.mbox,.nav,.login-card,.toast,.chip{background-color:#fff!important}
   .inp{background-color:#F8F9FD!important;color:#1F2A44!important}
 }
+/* foto bukti laporan */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+.pitem{position:relative}
+.pitem .thumb{width:100%;height:auto;aspect-ratio:1/1}
+.pdel{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-size:16px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.padd{aspect-ratio:1/1;border:1.5px dashed #C5CFEF;border-radius:10px;background:#F8F9FD;color:var(--p);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:600}
+.padd svg{width:22px;height:22px}
+/* panah dropdown untuk semua select */
+select.inp{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238A93A8' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 14px center!important}
+.sel-wrap::after{display:none}
