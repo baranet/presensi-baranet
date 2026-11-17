@@ -26,11 +26,15 @@ const HEADERS = {
   Karyawan: ['ID Karyawan', 'Nama Lengkap', 'Tanggal Lahir', 'Jenis Kelamin', 'Jabatan', 'Divisi',
     'No HP', 'Email', 'Alamat', 'Tanggal Bergabung', 'Status', 'Role'],
   Absensi: ['Tanggal', 'ID Karyawan', 'Nama', 'Jabatan', 'Status', 'Jam Masuk', 'Lokasi Masuk',
-    'Jam Pulang', 'Lokasi Pulang', 'Durasi Kerja', 'Keterangan', 'Diperbarui'],
+    'Jam Pulang', 'Lokasi Pulang', 'Durasi Kerja', 'Keterangan', 'Diperbarui', 'Foto Masuk', 'Foto Pulang'],
   Laporan: ['ID Laporan', 'Tanggal', 'Jenis', 'Kategori', 'ID Pelanggan', 'Nama Pelanggan', 'No HP Pelanggan',
     'Alamat', 'Paket/Layanan', 'ODP', 'SN Perangkat', 'Redaman (dBm)', 'Detail Pekerjaan / Keluhan',
     'Tindakan / Hasil', 'Material Digunakan', 'Status', 'ID Teknisi', 'Nama Teknisi', 'Koordinat',
-    'Dibuat', 'Diperbarui'],
+    'Dibuat', 'Diperbarui', 'Foto Bukti', 'ID Tiket'],
+  Tiket: ['ID Tiket', 'Tanggal', 'Jam', 'Prioritas', 'Status', 'Kategori', 'ID Pelanggan', 'Nama Pelanggan',
+    'No HP Pelanggan', 'Alamat', 'Paket/Layanan', 'Keluhan', 'Koordinat', 'ID Pelapor', 'Nama Pelapor',
+    'ID Teknisi', 'Nama Teknisi', 'Catatan Teknisi', 'ID Laporan', 'Dibuat', 'Diperbarui', 'Selesai'],
+  'Hari Libur': ['Tanggal', 'Keterangan'],
   Pengaturan: ['Pengaturan', 'Nilai', 'Keterangan']
 };
 
@@ -42,6 +46,9 @@ const DEFAULT_SETTINGS = [
   ['Hari Kerja', '1,2,3,4,5,6', '1=Senin, 2=Selasa, ... 6=Sabtu, 7=Minggu'],
   ['Format Password', 'ddMMyy', 'Password = tanggal lahir. ddMMyy -> 200102'],
   ['Wajib Lokasi GPS', 'Tidak', 'Ya / Tidak'],
+  ['Wajib Foto Laporan', 'Ya', 'Ya / Tidak. Minimal 1 foto bukti untuk laporan Pemasangan & Maintenance'],
+  ['WhatsApp Laporan', '', 'Nomor WA admin/NOC tujuan laporan, format 628xxxx (kosongkan bila tidak ada)'],
+  ['Wajib Selfie', 'Ya', 'Ya / Tidak. Foto disimpan di Google Drive folder "Selfie Presensi Bara Net"'],
   ['Mulai Pencatatan', '', 'Format yyyy-MM-dd. Alpa hanya dihitung mulai tanggal ini']
 ];
 
@@ -49,6 +56,9 @@ const JENIS_LAPORAN = ['Pemasangan Baru', 'Maintenance'];
 const STATUS_LAPORAN = ['Proses', 'Pending', 'Selesai'];
 const KATEGORI_GANGGUAN = ['LOS / Kabel Putus', 'Internet Lambat', 'Tidak Bisa Konek', 'Ganti Perangkat',
   'Relokasi', 'Upgrade/Downgrade Paket', 'Lainnya'];
+const STATUS_TIKET = ['Open', 'Dikerjakan', 'Pending', 'Selesai', 'Batal'];
+const PRIORITAS_TIKET = ['Darurat', 'Tinggi', 'Sedang', 'Rendah'];
+const STATUS_ABSEN = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Libur', 'Cuti', 'Alpa'];
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September',
   'Oktober', 'November', 'Desember'];
@@ -56,6 +66,7 @@ const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', '
 /* ============================ API ============================ */
 
 const API_FN = ['ping', 'getLoginList', 'login', 'logout', 'getSession', 'getHome', 'absen', 'ajukanIzin',
+  'getTiket', 'saveTiket',
   'getRekap', 'getLaporan', 'saveLaporan', 'getTim'];
 
 function json_(obj) {
@@ -110,6 +121,7 @@ function setup() {
     const sh = ss.getSheetByName(name) || ss.insertSheet(name);
     const h = HEADERS[name];
     if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, h.length).setValues([h]);
+    else ensureHeaders_(sh, h); // tambah kolom baru bila sheet dari versi lama
     sh.getRange(1, 1, 1, sh.getLastColumn())
       .setFontWeight('bold').setBackground('#0E1A2B').setFontColor('#FFFFFF');
     sh.setFrozenRows(1);
@@ -125,8 +137,8 @@ function setup() {
   kar.getRange('G:G').setNumberFormat('@');
   kar.getRange('C2:C').setNumberFormat('dd/MM/yyyy');
   kar.getRange('J2:J').setNumberFormat('dd/MM/yyyy');
-  abs.getRange('A:L').setNumberFormat('@');
-  lap.getRange('A:U').setNumberFormat('@');
+  abs.getRange('A:N').setNumberFormat('@');
+  lap.getRange('A:W').setNumberFormat('@');
   set.getRange('A:C').setNumberFormat('@');
 
   // Validasi data (dropdown) supaya rapi saat diedit di spreadsheet
@@ -134,7 +146,21 @@ function setup() {
   kar.getRange('D2:D').setDataValidation(list(['Laki-laki', 'Perempuan']));
   kar.getRange('K2:K').setDataValidation(list(['Aktif', 'Nonaktif']));
   kar.getRange('L2:L').setDataValidation(list(['Admin', 'Karyawan']));
-  abs.getRange('E2:E').setDataValidation(list(['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Alpa', 'Cuti']));
+  abs.getRange('E2:E').setDataValidation(list(STATUS_ABSEN));
+  const tkt = ss.getSheetByName('Tiket');
+  tkt.getRange('A:V').setNumberFormat('@');
+  tkt.getRange('D2:D').setDataValidation(list(PRIORITAS_TIKET));
+  tkt.getRange('E2:E').setDataValidation(list(STATUS_TIKET));
+  tkt.getRange('F2:F').setDataValidation(list(KATEGORI_GANGGUAN));
+  const hl = ss.getSheetByName('Hari Libur');
+  hl.getRange('A2:A').setNumberFormat('dd/MM/yyyy');
+  hl.setColumnWidth(1, 130); hl.setColumnWidth(2, 320);
+  if (hl.getLastRow() < 2) {
+    hl.getRange(2, 1, 2, 2).setValues([
+      [new Date(2026, 11, 25), 'Hari Raya Natal (contoh, sesuaikan)'],
+      [new Date(2027, 0, 1), 'Tahun Baru Masehi (contoh, sesuaikan)']
+    ]);
+  }
   lap.getRange('C2:C').setDataValidation(list(JENIS_LAPORAN));
   lap.getRange('P2:P').setDataValidation(list(STATUS_LAPORAN));
 
@@ -143,6 +169,13 @@ function setup() {
     const rows = DEFAULT_SETTINGS.map(function (r) { return r.slice(); });
     rows[rows.length - 1][1] = today_();
     set.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+  else {
+    // tambahkan baris pengaturan baru yang belum ada (upgrade dari versi lama)
+    const ada = set.getRange(2, 1, set.getLastRow() - 1, 1).getValues().map(function (r) { return str_(r[0]); });
+    DEFAULT_SETTINGS.forEach(function (r) {
+      if (ada.indexOf(r[0]) < 0) set.getRange(set.getLastRow() + 1, 1, 1, 3).setValues([[r[0], r[0] === 'Mulai Pencatatan' ? today_() : r[1], r[2]]]);
+    });
   }
   set.setColumnWidth(1, 220); set.setColumnWidth(2, 140); set.setColumnWidth(3, 360);
 
@@ -166,6 +199,8 @@ function setup() {
   });
 
   CacheService.getScriptCache().remove('LOGIN_LIST');
+  selfieFolder_(); // membuat folder Drive + meminta izin akses Drive
+  laporanFolder_();
   return 'Setup selesai. Sheet Karyawan, Absensi, Laporan, dan Pengaturan siap dipakai.';
 }
 
@@ -208,6 +243,13 @@ function cellDate_(v) {
 }
 function cellTime_(v) { return v instanceof Date ? fmt_(v, 'HH:mm:ss') : str_(v); }
 function cellStamp_(v) { return v instanceof Date ? fmt_(v, 'yyyy-MM-dd HH:mm:ss') : str_(v); }
+function normWa_(v) {
+  let n = str_(v).replace(/[^\d]/g, '');
+  if (!n) return '';
+  if (n.indexOf('0') === 0) n = '62' + n.slice(1);
+  else if (n.indexOf('8') === 0) n = '62' + n;
+  return n.length >= 10 ? n : '';
+}
 function toMin_(t) {
   const m = str_(t).match(/(\d{1,2})[:.](\d{2})/);
   return m ? (+m[1]) * 60 + (+m[2]) : 0;
@@ -223,6 +265,48 @@ function labelTanggal_(ymd) {
 function labelPendek_(ymd) {
   const d = parseDate_(ymd);
   return d.getDate() + ' ' + BULAN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear();
+}
+
+function ensureHeaders_(sh, want) {
+  const have = headers_(sh);
+  const miss = want.filter(function (k) { return have.indexOf(k) < 0; });
+  if (!miss.length) return;
+  const c = have.length + 1;
+  sh.getRange(1, c, 1, miss.length).setValues([miss])
+    .setFontWeight('bold').setBackground('#0E1A2B').setFontColor('#FFFFFF');
+}
+
+/* ---------- Foto (Google Drive): selfie absen & bukti laporan ---------- */
+const MAX_FOTO_LAP = 6;
+function driveFolder_(propKey, name) {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty(propKey);
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* buat ulang */ } }
+  const f = DriveApp.createFolder(name);
+  props.setProperty(propKey, f.getId());
+  return f;
+}
+function selfieFolder_() { return driveFolder_('SELFIE_FOLDER', 'Selfie Presensi Bara Net'); }
+function laporanFolder_() { return driveFolder_('LAPORAN_FOLDER', 'Foto Laporan Bara Net'); }
+function subFolder_(root, name) {
+  const it = root.getFoldersByName(name);
+  return it.hasNext() ? it.next() : root.createFolder(name);
+}
+function saveImage_(dataUrl, folder, baseName) {
+  const m = String(dataUrl || '').match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/);
+  if (!m) throw new Error('Foto tidak valid. Silakan ambil ulang foto.');
+  const bytes = Utilities.base64Decode(m[2]);
+  if (bytes.length < 3000) throw new Error('Foto terlalu kecil/kosong. Silakan ambil ulang foto.');
+  if (bytes.length > 4 * 1024 * 1024) throw new Error('Ukuran foto terlalu besar (maks 4 MB).');
+  const ext = m[1] === 'png' ? 'png' : (m[1] === 'webp' ? 'webp' : 'jpg');
+  const blob = Utilities.newBlob(bytes, 'image/' + (ext === 'jpg' ? 'jpeg' : ext), baseName.replace(/[^\w.\-]+/g, '-') + '.' + ext);
+  const file = folder.createFile(blob);
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ }
+  return 'https://drive.google.com/file/d/' + file.getId() + '/view';
+}
+function saveSelfie_(dataUrl, emp, jenis, now) {
+  const folder = subFolder_(selfieFolder_(), fmt_(now, 'yyyy-MM'));
+  return saveImage_(dataUrl, folder, fmt_(now, 'yyyy-MM-dd_HHmmss') + '_' + emp.id + '_' + jenis + '_' + emp.nama);
 }
 
 function headers_(sh) {
@@ -283,6 +367,9 @@ function settingsRaw_() {
     hariKerja: str_(raw['Hari Kerja']).split(/[,\s]+/).map(Number).filter(function (n) { return n >= 1 && n <= 7; }),
     pwFormat: raw['Format Password'] || 'ddMMyy',
     wajibGps: /^(ya|yes|true|1|wajib)$/i.test(str_(raw['Wajib Lokasi GPS'])),
+    wajibSelfie: !/^(tidak|no|false|0)$/i.test(str_(raw['Wajib Selfie'] || 'Ya')),
+    waLaporan: normWa_(raw['WhatsApp Laporan']),
+    wajibFotoLap: !/^(tidak|no|false|0)$/i.test(str_(raw['Wajib Foto Laporan'] || 'Ya')),
     mulai: raw['Mulai Pencatatan'] instanceof Date ? fmt_(raw['Mulai Pencatatan'], 'yyyy-MM-dd') : cellDate_(raw['Mulai Pencatatan'])
   };
 }
@@ -384,11 +471,12 @@ function boot_(e) {
     user: e,
     isAdmin: e.role === 'Admin',
     settings: { company: s.company, jamMasuk: s.jamMasuk, jamPulang: s.jamPulang, toleransi: s.toleransi,
-      hariKerja: s.hariKerja, wajibGps: s.wajibGps },
+      hariKerja: s.hariKerja, wajibGps: s.wajibGps, wajibSelfie: s.wajibSelfie,
+      wajibFotoLap: s.wajibFotoLap, maxFotoLap: MAX_FOTO_LAP, waLaporan: s.waLaporan },
     sheetUrl: e.role === 'Admin' ? ss_().getUrl() : '',
     serverNow: Date.now(),
     today: today_(),
-    opsi: { jenis: JENIS_LAPORAN, status: STATUS_LAPORAN, kategori: KATEGORI_GANGGUAN }
+    opsi: { jenis: JENIS_LAPORAN, status: STATUS_LAPORAN, kategori: KATEGORI_GANGGUAN, prioritas: PRIORITAS_TIKET, statusTiket: STATUS_TIKET }
   };
 }
 
@@ -409,7 +497,9 @@ function absRec_(r) {
     pulang: cellTime_(r['Jam Pulang']),
     lokPulang: str_(r['Lokasi Pulang']),
     durasi: str_(r['Durasi Kerja']),
-    ket: str_(r['Keterangan'])
+    ket: str_(r['Keterangan']),
+    fotoMasuk: str_(r['Foto Masuk']),
+    fotoPulang: str_(r['Foto Pulang'])
   };
 }
 function absensi_() { return readTable_('Absensi').map(absRec_); }
@@ -435,11 +525,14 @@ function getHome(token) {
     }
     week.push({ tanggal: tg, hari: HARI[parseDate_(tg).getDay()].slice(0, 3), menit: m, status: r ? r.status : '', today: tg === t });
   }
+  const tk = tiketCount_(e);
   return {
     week: week,
     today: t,
     todayLabel: labelTanggal_(t),
-    hariKerja: s.hariKerja.indexOf(dow) >= 0,
+    hariKerja: isWorkday_(t, s.hariKerja),
+    liburKantor: holidays_()[t] || '',
+    tiket: tk,
     rec: rec,
     bulan: bulan.totals,
     bulanLabel: bulan.label,
@@ -447,11 +540,13 @@ function getHome(token) {
   };
 }
 
-function absen(token, jenis, lokasi) {
+function absen(token, jenis, lokasi, foto) {
   const e = auth_(token);
   const s = settings_();
   lokasi = safe_(lokasi);
   if (s.wajibGps && !lokasi) throw new Error('Lokasi GPS wajib aktif untuk absen. Izinkan akses lokasi lalu coba lagi.');
+  if (s.wajibSelfie && !foto) throw new Error('Selfie wajib diambil sebelum absen.');
+  ensureHeaders_(sheet_('Absensi'), HEADERS.Absensi);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -469,7 +564,9 @@ function absen(token, jenis, lokasi) {
       }
       const telat = toMin_(jam) - toMin_(s.jamMasuk);
       const late = telat > s.toleransi;
+      const urlFoto = foto ? saveSelfie_(foto, e, 'Masuk', now) : '';
       appendObj_('Absensi', {
+        'Foto Masuk': urlFoto,
         'Tanggal': tgl, 'ID Karyawan': e.id, 'Nama': e.nama, 'Jabatan': e.jabatan,
         'Status': late ? 'Terlambat' : 'Hadir', 'Jam Masuk': jam, 'Lokasi Masuk': lokasi,
         'Keterangan': late ? 'Terlambat ' + telat + ' menit' : '', 'Diperbarui': stamp
@@ -485,7 +582,9 @@ function absen(token, jenis, lokasi) {
       let ket = rec.ket;
       const early = toMin_(jam) < toMin_(s.jamPulang);
       if (early) ket = (ket ? ket + '; ' : '') + 'Pulang cepat';
+      const urlFoto = foto ? saveSelfie_(foto, e, 'Pulang', now) : '';
       updateObj_('Absensi', rec.row, {
+        'Foto Pulang': urlFoto,
         'Jam Pulang': jam, 'Lokasi Pulang': lokasi,
         'Durasi Kerja': Math.floor(dur / 60) + ' jam ' + (dur % 60) + ' menit',
         'Keterangan': safe_(ket), 'Diperbarui': stamp
@@ -501,8 +600,8 @@ function absen(token, jenis, lokasi) {
 function ajukanIzin(token, d) {
   const e = auth_(token);
   const s = settings_();
-  const jenis = d && d.jenis === 'Sakit' ? 'Sakit' : 'Izin';
-  const ket = safe_(d && d.ket);
+  const jenis = ['Izin', 'Sakit', 'Libur'].indexOf(d && d.jenis) >= 0 ? d.jenis : 'Izin';
+  const ket = safe_(d && d.ket) || (jenis === 'Libur' ? 'Libur' : '');
   if (!ket) throw new Error('Keterangan wajib diisi.');
   const mulai = cellDate_(d.mulai || today_());
   const selesai = cellDate_(d.selesai || mulai);
@@ -511,11 +610,10 @@ function ajukanIzin(token, d) {
   if (mulai < addDays_(today_(), -7)) throw new Error('Pengajuan mundur maksimal 7 hari ke belakang.');
   const days = [];
   for (let t = mulai; t <= selesai; t = addDays_(t, 1)) {
-    const dow = parseDate_(t).getDay() || 7;
-    if (s.hariKerja.indexOf(dow) >= 0) days.push(t);
+    if (isWorkday_(t, s.hariKerja)) days.push(t);
     if (days.length > 31) throw new Error('Maksimal pengajuan 31 hari kerja.');
   }
-  if (!days.length) throw new Error('Rentang tanggal tidak berisi hari kerja.');
+  if (!days.length) throw new Error('Rentang tanggal tidak berisi hari kerja (sudah hari libur).');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -562,13 +660,27 @@ function range_(mode, ref) {
   return { start: fmt_(st, 'yyyy-MM-dd'), end: fmt_(en, 'yyyy-MM-dd'), label: label };
 }
 
+/** Hari libur kantor/nasional dari sheet "Hari Libur": { 'yyyy-MM-dd': 'Keterangan' } */
+let HOLIDAY_MEMO_ = null;
+function holidays_() {
+  if (HOLIDAY_MEMO_) return HOLIDAY_MEMO_;
+  const out = {};
+  if (ss_().getSheetByName('Hari Libur')) {
+    readTable_('Hari Libur').forEach(function (r) {
+      const t = cellDate_(r['Tanggal']);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(t)) out[t] = str_(r['Keterangan']) || 'Hari libur';
+    });
+  }
+  return (HOLIDAY_MEMO_ = out);
+}
+function isWorkday_(t, hk) {
+  const dow = parseDate_(t).getDay() || 7;
+  return hk.indexOf(dow) >= 0 && !holidays_()[t];
+}
 function workdays_(start, end, hk) {
   const out = [];
   if (end < start) return out;
-  for (let t = start; t <= end; t = addDays_(t, 1)) {
-    const dow = parseDate_(t).getDay() || 7;
-    if (hk.indexOf(dow) >= 0) out.push(t);
-  }
+  for (let t = start; t <= end; t = addDays_(t, 1)) if (isWorkday_(t, hk)) out.push(t);
   return out;
 }
 
@@ -578,8 +690,9 @@ function rekap_(e, mode, ref, filterId) {
   const r = range_(mode, ref);
   const today = today_();
 
-  let emps = admin ? employees_().filter(isActive_) : [e];
-  if (filterId) emps = emps.filter(function (x) { return sameId_(x.id, filterId); });
+  // selalu dibatasi ke satu karyawan (filterId); karyawan biasa hanya dirinya sendiri
+  const target = admin && filterId ? filterId : e.id;
+  let emps = (admin ? employees_().filter(isActive_) : [e]).filter(function (x) { return sameId_(x.id, target); });
   const ids = {};
   emps.forEach(function (x) { ids[x.id.toUpperCase()] = true; });
 
@@ -600,7 +713,7 @@ function rekap_(e, mode, ref, filterId) {
   const summary = emps.map(function (emp) {
     const mine = recs.filter(function (x) { return sameId_(x.id, emp.id); });
     const tanggalAda = {};
-    const o = { id: emp.id, nama: emp.nama, jabatan: emp.jabatan, hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0, menit: 0 };
+    const o = { id: emp.id, nama: emp.nama, jabatan: emp.jabatan, hadir: 0, terlambat: 0, izin: 0, sakit: 0, libur: 0, alpa: 0, menit: 0 };
     mine.forEach(function (x) {
       tanggalAda[x.tanggal] = true;
       if (x.masuk) {
@@ -608,6 +721,7 @@ function rekap_(e, mode, ref, filterId) {
         if (/terlambat/i.test(x.status)) o.terlambat++;
         if (x.pulang) o.menit += Math.max(0, toMin_(x.pulang) - toMin_(x.masuk));
       } else if (/sakit/i.test(x.status)) o.sakit++;
+      else if (/libur/i.test(x.status)) o.libur++;
       else if (/izin|cuti/i.test(x.status)) o.izin++;
       else if (/alpa/i.test(x.status)) o.alpa++;
     });
@@ -619,7 +733,7 @@ function rekap_(e, mode, ref, filterId) {
     return o;
   });
 
-  const totals = { hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0, menit: 0, pemasangan: 0, maintenance: 0 };
+  const totals = { hadir: 0, terlambat: 0, izin: 0, sakit: 0, libur: 0, alpa: 0, menit: 0, pemasangan: 0, maintenance: 0 };
   summary.forEach(function (o) { Object.keys(totals).forEach(function (k) { totals[k] += o[k] || 0; }); });
   totals.lapSelesai = lapAll.filter(function (l) { return l.status === 'Selesai'; }).length;
   totals.lapProses = lapAll.length - totals.lapSelesai;
@@ -629,6 +743,8 @@ function rekap_(e, mode, ref, filterId) {
   return {
     mode: mode, label: r.label, start: r.start, end: r.end,
     hariKerja: wd.length,
+    liburKantor: Object.keys(holidays_()).filter(function (t) { return t >= r.start && t <= r.end; }).sort()
+      .map(function (t) { return { tanggal: t, tglLabel: labelPendek_(t), ket: holidays_()[t] }; }),
     records: recs.map(function (x) { const y = Object.assign({}, x); delete y.row; y.tglLabel = labelPendek_(x.tanggal); y.hari = HARI[parseDate_(x.tanggal).getDay()]; return y; }),
     summary: summary,
     totals: totals,
@@ -636,9 +752,14 @@ function rekap_(e, mode, ref, filterId) {
   };
 }
 
+/** Rekap selalu untuk SATU karyawan: karyawan = dirinya sendiri; admin = karyawan yang dipilih (default dirinya). */
 function getRekap(token, mode, ref, filterId) {
   const e = auth_(token);
-  return rekap_(e, mode, ref, e.role === 'Admin' ? filterId : '');
+  const target = (e.role === 'Admin' && str_(filterId)) ? str_(filterId) : e.id;
+  const res = rekap_(e, mode, ref, target);
+  if (!res.summary.length) throw new Error('Karyawan tidak ditemukan atau tidak aktif.');
+  res.target = res.summary[0];
+  return res;
 }
 
 /* ============================ LAPORAN PELANGGAN ============================ */
@@ -666,7 +787,9 @@ function lapObj_(r) {
     teknisi: str_(r['Nama Teknisi']),
     koordinat: str_(r['Koordinat']),
     dibuat: cellStamp_(r['Dibuat']),
-    diperbarui: cellStamp_(r['Diperbarui'])
+    diperbarui: cellStamp_(r['Diperbarui']),
+    tiketId: str_(r['ID Tiket']),
+    foto: str_(r['Foto Bukti']).split(/[\s,]+/).filter(function (u) { return /^https?:\/\//.test(u); })
   };
 }
 
@@ -701,6 +824,12 @@ function saveLaporan(token, d) {
   if (!str_(d.detail)) throw new Error('Detail pekerjaan / keluhan wajib diisi.');
   const status = STATUS_LAPORAN.indexOf(d.status) >= 0 ? d.status : 'Proses';
   const stamp = fmt_(new Date(), 'yyyy-MM-dd HH:mm:ss');
+  const s = settings_();
+  const fotoLama = Array.isArray(d.fotoLama) ? d.fotoLama.map(str_) : [];
+  const fotoBaru = Array.isArray(d.fotoBaru) ? d.fotoBaru.filter(Boolean) : [];
+  if (fotoLama.length + fotoBaru.length > MAX_FOTO_LAP) throw new Error('Maksimal ' + MAX_FOTO_LAP + ' foto per laporan.');
+  if (s.wajibFotoLap && fotoLama.length + fotoBaru.length < 1) throw new Error('Foto bukti wajib dilampirkan (minimal 1 foto).');
+  ensureHeaders_(sheet_('Laporan'), HEADERS.Laporan);
   const obj = {
     'Tanggal': cellDate_(d.tanggal) || today_(),
     'Jenis': d.jenis,
@@ -717,6 +846,7 @@ function saveLaporan(token, d) {
     'Tindakan / Hasil': safe_(d.tindakan),
     'Material Digunakan': safe_(d.material),
     'Status': status,
+    'ID Tiket': safe_(d.tiketId),
     'Koordinat': safe_(d.koordinat),
     'Diperbarui': stamp
   };
@@ -729,19 +859,209 @@ function saveLaporan(token, d) {
       const cur = all.find(function (l) { return l.id === d.id; });
       if (!cur) throw new Error('Laporan tidak ditemukan.');
       if (e.role !== 'Admin' && !sameId_(cur.teknisiId, e.id)) throw new Error('Anda tidak berhak mengubah laporan ini.');
+      const keep = cur.foto.filter(function (u) { return fotoLama.indexOf(u) >= 0; });
+      obj['Foto Bukti'] = keep.concat(saveLapPhotos_(fotoBaru, d.id, obj, keep.length)).join('\n');
       updateObj_('Laporan', cur.row, obj);
-      return { msg: 'Laporan ' + d.id + ' diperbarui.', id: d.id };
+      linkTiket_(d.tiketId, d.id, status, d.tindakan, e);
+      return { msg: 'Laporan ' + d.id + ' diperbarui.', id: d.id, lap: lapById_(d.id) };
     }
     const prefix = (d.jenis === 'Maintenance' ? 'MTC' : 'PSG') + '-' + fmt_(new Date(), 'yyMMdd') + '-';
     const n = all.filter(function (l) { return l.id.indexOf(prefix) === 0; }).length + 1;
     const id = prefix + ('00' + n).slice(-3);
+    obj['Foto Bukti'] = saveLapPhotos_(fotoBaru, id, obj, 0).join('\n');
     appendObj_('Laporan', Object.assign(obj, {
       'ID Laporan': id, 'ID Teknisi': e.id, 'Nama Teknisi': e.nama, 'Dibuat': stamp
     }));
-    return { msg: 'Laporan ' + id + ' tersimpan.', id: id };
+    linkTiket_(d.tiketId, id, status, d.tindakan, e);
+    return { msg: 'Laporan ' + id + ' tersimpan.', id: id, lap: lapById_(id) };
   } finally {
     lock.releaseLock();
   }
+}
+
+function lapById_(id) {
+  const l = readTable_('Laporan').map(lapObj_).find(function (x) { return x.id === id; });
+  if (!l) return null;
+  delete l.row; l.tglLabel = labelPendek_(l.tanggal);
+  return l;
+}
+function saveLapPhotos_(list, id, obj, startNo) {
+  if (!list.length) return [];
+  const folder = subFolder_(laporanFolder_(), obj['Tanggal'].slice(0, 7));
+  return list.map(function (dataUrl, i) {
+    return saveImage_(dataUrl, folder, id + '_' + fmt_(new Date(), 'yyyyMMdd-HHmmss') + '_' + (startNo + i + 1) + '_' + String(obj['Nama Pelanggan']).replace(/^'/, ''));
+  });
+}
+
+/* ============================ TIKET MAINTENANCE ============================ */
+
+function tktObj_(r) {
+  return {
+    row: r._row,
+    id: str_(r['ID Tiket']),
+    tanggal: cellDate_(r['Tanggal']),
+    jam: cellTime_(r['Jam']).slice(0, 5),
+    prioritas: str_(r['Prioritas']) || 'Sedang',
+    status: str_(r['Status']) || 'Open',
+    kategori: str_(r['Kategori']),
+    idPel: str_(r['ID Pelanggan']),
+    namaPel: str_(r['Nama Pelanggan']),
+    hpPel: str_(r['No HP Pelanggan']),
+    alamat: str_(r['Alamat']),
+    paket: str_(r['Paket/Layanan']),
+    keluhan: str_(r['Keluhan']),
+    koordinat: str_(r['Koordinat']),
+    pelaporId: str_(r['ID Pelapor']),
+    pelapor: str_(r['Nama Pelapor']),
+    teknisiId: str_(r['ID Teknisi']),
+    teknisi: str_(r['Nama Teknisi']),
+    catatan: str_(r['Catatan Teknisi']),
+    laporanId: str_(r['ID Laporan']),
+    dibuat: cellStamp_(r['Dibuat']),
+    diperbarui: cellStamp_(r['Diperbarui']),
+    selesai: cellStamp_(r['Selesai'])
+  };
+}
+function tikets_() {
+  if (!ss_().getSheetByName('Tiket')) return [];
+  return readTable_('Tiket').map(tktObj_).filter(function (t) { return t.id; });
+}
+function tiketAktif_(t) { return ['Open', 'Dikerjakan', 'Pending'].indexOf(t.status) >= 0; }
+function tiketById_(id) {
+  const t = tikets_().find(function (x) { return x.id === id; });
+  if (!t) return null;
+  delete t.row; t.tglLabel = labelPendek_(t.tanggal);
+  return t;
+}
+function tiketCount_(e) {
+  const all = tikets_();
+  return {
+    open: all.filter(function (t) { return t.status === 'Open'; }).length,
+    aktif: all.filter(tiketAktif_).length,
+    saya: all.filter(function (t) { return tiketAktif_(t) && sameId_(t.teknisiId, e.id); }).length
+  };
+}
+function canEditTiket_(e, t) {
+  return e.role === 'Admin' || sameId_(t.pelaporId, e.id) || sameId_(t.teknisiId, e.id) || !t.teknisiId;
+}
+
+/** f = { tampil: 'aktif'|'saya'|'selesai'|'semua', q } — semua karyawan (tim) dapat melihat tiket */
+function getTiket(token, f) {
+  const e = auth_(token);
+  f = f || {};
+  const q = str_(f.q).toLowerCase();
+  const all = tikets_();
+  const prio = function (p) { const i = PRIORITAS_TIKET.indexOf(p); return i < 0 ? 9 : i; };
+  let list = all.filter(function (t) {
+    if (f.tampil === 'aktif' && !tiketAktif_(t)) return false;
+    if (f.tampil === 'saya' && !(sameId_(t.teknisiId, e.id) || sameId_(t.pelaporId, e.id))) return false;
+    if (f.tampil === 'selesai' && tiketAktif_(t)) return false;
+    if (q && [t.id, t.namaPel, t.idPel, t.alamat, t.keluhan, t.teknisi, t.kategori].join(' ').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  list.sort(function (a, b) {
+    const aa = tiketAktif_(a) ? 0 : 1, bb = tiketAktif_(b) ? 0 : 1;
+    if (aa !== bb) return aa - bb;
+    if (aa === 0 && prio(a.prioritas) !== prio(b.prioritas)) return prio(a.prioritas) - prio(b.prioritas);
+    return (b.tanggal + b.jam).localeCompare(a.tanggal + a.jam);
+  });
+  const count = {
+    open: all.filter(function (t) { return t.status === 'Open'; }).length,
+    dikerjakan: all.filter(function (t) { return t.status === 'Dikerjakan'; }).length,
+    pending: all.filter(function (t) { return t.status === 'Pending'; }).length,
+    selesai: all.filter(function (t) { return t.status === 'Selesai'; }).length,
+    saya: all.filter(function (t) { return tiketAktif_(t) && sameId_(t.teknisiId, e.id); }).length
+  };
+  return {
+    list: list.slice(0, 300).map(function (t) { delete t.row; t.tglLabel = labelPendek_(t.tanggal); return t; }),
+    count: count,
+    teknisi: employees_().filter(isActive_).map(function (x) { return { id: x.id, nama: x.nama, jabatan: x.jabatan, hp: normWa_(x.hp) }; })
+  };
+}
+
+/** Buat / ubah tiket. d.ambil = true untuk mengambil tiket oleh pengguna sendiri. */
+function saveTiket(token, d) {
+  const e = auth_(token);
+  d = d || {};
+  const stamp = fmt_(new Date(), 'yyyy-MM-dd HH:mm:ss');
+  ensureHeaders_(sheet_('Tiket'), HEADERS.Tiket);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const all = tikets_();
+
+    // --- ambil tiket ---
+    if (d.id && d.ambil) {
+      const cur = all.find(function (t) { return t.id === d.id; });
+      if (!cur) throw new Error('Tiket tidak ditemukan.');
+      if (!tiketAktif_(cur)) throw new Error('Tiket sudah ' + cur.status + '.');
+      if (cur.teknisiId && !sameId_(cur.teknisiId, e.id) && e.role !== 'Admin')
+        throw new Error('Tiket sudah diambil oleh ' + cur.teknisi + '.');
+      updateObj_('Tiket', cur.row, { 'ID Teknisi': e.id, 'Nama Teknisi': e.nama,
+        'Status': cur.status === 'Open' ? 'Dikerjakan' : cur.status, 'Diperbarui': stamp });
+      return { msg: 'Tiket ' + cur.id + ' Anda ambil. Silakan menuju lokasi pelanggan.', id: cur.id, tiket: tiketById_(cur.id) };
+    }
+
+    if (!str_(d.namaPel)) throw new Error('Nama pelanggan wajib diisi.');
+    if (!str_(d.alamat)) throw new Error('Alamat pelanggan wajib diisi.');
+    if (!str_(d.keluhan)) throw new Error('Keluhan pelanggan wajib diisi.');
+    const prioritas = PRIORITAS_TIKET.indexOf(d.prioritas) >= 0 ? d.prioritas : 'Sedang';
+    let tek = null;
+    if (str_(d.teknisiId)) { tek = findEmp_(d.teknisiId); if (!tek) throw new Error('Teknisi tidak ditemukan.'); }
+    let status = STATUS_TIKET.indexOf(d.status) >= 0 ? d.status : (tek ? 'Dikerjakan' : 'Open');
+    if (status === 'Open' && tek) status = 'Dikerjakan';
+    if (status === 'Dikerjakan' && !tek) status = 'Open';
+
+    const obj = {
+      'Prioritas': prioritas, 'Status': status,
+      'Kategori': safe_(d.kategori),
+      'ID Pelanggan': safe_(d.idPel), 'Nama Pelanggan': safe_(d.namaPel), 'No HP Pelanggan': safe_(d.hpPel),
+      'Alamat': safe_(d.alamat), 'Paket/Layanan': safe_(d.paket), 'Keluhan': safe_(d.keluhan),
+      'Koordinat': safe_(d.koordinat),
+      'ID Teknisi': tek ? tek.id : '', 'Nama Teknisi': tek ? tek.nama : '',
+      'Catatan Teknisi': safe_(d.catatan),
+      'Diperbarui': stamp
+    };
+
+    if (d.id) {
+      const cur = all.find(function (t) { return t.id === d.id; });
+      if (!cur) throw new Error('Tiket tidak ditemukan.');
+      if (!canEditTiket_(e, cur)) throw new Error('Tiket ini ditangani ' + cur.teknisi + '. Hanya admin, pelapor, atau teknisi tersebut yang dapat mengubah.');
+      if (status === 'Selesai' && cur.status !== 'Selesai') obj['Selesai'] = stamp;
+      if (status !== 'Selesai') obj['Selesai'] = '';
+      updateObj_('Tiket', cur.row, obj);
+      return { msg: 'Tiket ' + cur.id + ' diperbarui.', id: cur.id, tiket: tiketById_(cur.id) };
+    }
+
+    const now = new Date();
+    const prefix = 'TKT-' + fmt_(now, 'yyMMdd') + '-';
+    const n = all.filter(function (t) { return t.id.indexOf(prefix) === 0; }).length + 1;
+    const id = prefix + ('00' + n).slice(-3);
+    appendObj_('Tiket', Object.assign(obj, {
+      'ID Tiket': id, 'Tanggal': fmt_(now, 'yyyy-MM-dd'), 'Jam': fmt_(now, 'HH:mm'),
+      'ID Pelapor': e.id, 'Nama Pelapor': e.nama, 'Dibuat': stamp,
+      'Selesai': status === 'Selesai' ? stamp : ''
+    }));
+    return { msg: 'Tiket ' + id + ' dibuat.', id: id, tiket: tiketById_(id) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Hubungkan laporan maintenance ke tiket asalnya (dipanggil dari saveLaporan, di dalam lock). */
+function linkTiket_(tiketId, lapId, lapStatus, tindakan, e) {
+  tiketId = str_(tiketId);
+  if (!tiketId || !ss_().getSheetByName('Tiket')) return;
+  const cur = tikets_().find(function (t) { return t.id === tiketId; });
+  if (!cur) return;
+  const stamp = fmt_(new Date(), 'yyyy-MM-dd HH:mm:ss');
+  const obj = { 'ID Laporan': lapId, 'Diperbarui': stamp };
+  if (!cur.teknisiId) { obj['ID Teknisi'] = e.id; obj['Nama Teknisi'] = e.nama; }
+  if (!cur.catatan && tindakan) obj['Catatan Teknisi'] = safe_(tindakan);
+  if (lapStatus === 'Selesai') { obj['Status'] = 'Selesai'; if (!cur.selesai) obj['Selesai'] = stamp; }
+  else if (cur.status === 'Open') obj['Status'] = 'Dikerjakan';
+  updateObj_('Tiket', cur.row, obj);
 }
 
 /* ============================ TIM (ADMIN) ============================ */

@@ -25,12 +25,13 @@ const I = {
   cam:'<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
   img:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/>',
   wa:'<path d="M3.5 20.5 5 16.3A8.5 8.5 0 1 1 8 19.2z"/><path d="M9 8.8c0 3.3 2.9 6.2 6.2 6.2l1.3-1.6-2-1-1 .9c-1-.4-2.3-1.7-2.7-2.7l.9-1-1-2z" fill="currentColor" stroke="none"/>',
+  ticket:'<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M9 9v6M13 10h3M13 14h3"/>',
   empty:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 14h4"/>'
 };
 const ic = (n, extra='') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${extra}>${I[n]}</svg>`;
 
 /* ================= STATE & UTIL ================= */
-const S = { token:null, boot:null, page:'home', offset:0, rekap:{mode:'harian', ref:'', emp:''}, lap:{jenis:'', status:'', bulan:'', q:''}, home:null };
+const S = { tkt:{tampil:'aktif', q:''}, tiketBadge:0, token:null, boot:null, page:'home', offset:0, rekap:{mode:'harian', ref:'', emp:''}, lap:{jenis:'', status:'', bulan:'', q:''}, home:null };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {
@@ -99,12 +100,16 @@ function statusClass(s){
   if (s.includes('sakit')) return 'b-sakit';
   if (s.includes('izin') || s.includes('cuti')) return 'b-izin';
   if (s.includes('alpa')) return 'b-alpa';
+  if (s.includes('libur')) return 'b-libur';
+  if (s === 'open') return 'b-open';
+  if (s.includes('dikerjakan')) return 'b-proses';
+  if (s.includes('batal')) return 'b-belum';
   if (s.includes('selesai')) return 'b-selesai';
   if (s.includes('pending')) return 'b-pending';
   if (s.includes('proses')) return 'b-proses';
   return 'b-belum';
 }
-const letterOf = s => ({hadir:'H',terlambat:'T',izin:'I',sakit:'S',alpa:'A',cuti:'C'})[String(s||'').toLowerCase()] || '–';
+const letterOf = s => ({hadir:'H',terlambat:'T',izin:'I',sakit:'S',alpa:'A',cuti:'C',libur:'L'})[String(s||'').toLowerCase()] || '–';
 function getLoc(){
   return new Promise(res => {
     if (!navigator.geolocation) return res('');
@@ -223,16 +228,15 @@ async function doLogout(silent){
 
 /* ================= NAV ================= */
 function renderNav(){
-  const items = [['home','Beranda','home'],['rekap','Rekap','chart'],['laporan','Laporan','doc']];
-  if (S.boot.isAdmin) items.push(['tim','Tim','team']);
-  items.push(['profil','Profil','user']);
-  $('#nav').innerHTML = items.map(([k,l,i]) => `<button data-p="${k}" class="${S.page===k?'on':''}">${ic(i)}<span>${l}</span></button>`).join('');
+  const items = [['home','Beranda','home'],['tiket','Tiket','ticket'],['laporan','Laporan','doc'],['rekap','Rekap','chart'],['profil','Profil','user']];
+  const nT = S.tiketBadge || 0;
+  $('#nav').innerHTML = items.map(([k,l,i]) => `<button data-p="${k}" class="${S.page===k?'on':''}">${ic(i)}<span>${l}</span>${k==='tiket'&&nT?`<em class="nbadge">${nT>99?'99+':nT}</em>`:''}</button>`).join('');
   $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => go(b.dataset.p));
 }
 function go(p, opt){
   S.page = p; renderNav(); window.scrollTo(0,0);
-  if (opt) Object.assign(p==='laporan'?S.lap:S.rekap, opt);
-  ({home:pHome, rekap:pRekap, laporan:pLaporan, profil:pProfil, tim:pTim})[p]();
+  if (opt) Object.assign(p==='laporan'?S.lap:(p==='tiket'?S.tkt:S.rekap), opt);
+  ({home:pHome, rekap:pRekap, laporan:pLaporan, profil:pProfil, tim:pTim, tiket:pTiket})[p]();
 }
 function header(title, sub, right=''){
   return `<div class="top"><div class="row">
@@ -287,18 +291,21 @@ function renderHome(h){
   const canIn = !r && h.hariKerja !== undefined;
   const canOut = r && r.masuk && !r.pulang;
   const statusTxt = r ? r.status : (h.hariKerja ? 'Belum Absen' : 'Hari Libur');
+  S.tiketBadge = h.tiket ? h.tiket.aktif : 0; renderNav();
   const totalWeek = h.week.reduce((a,b)=>a+b.menit,0);
   const maxH = Math.max(8, Math.ceil(Math.max(...h.week.map(w=>w.menit))/60));
   const b = h.bulan;
+  const tk = h.tiket || {aktif:0, saya:0, open:0};
   const tiles = [
-    ['izin','Izin / Sakit','med','c-pur'],
-    ['rekap','Rekap Absensi','chart','c-blue'],
+    ['izin','Izin / Sakit / Libur','med','c-pur'],
+    ['tiket','Tiket Gangguan','ticket','c-red', tk.aktif ? `${tk.aktif} aktif${tk.saya?` · ${tk.saya} untuk Anda`:''}` : 'Tidak ada tiket aktif'],
     ['psg','Laporan Pemasangan','wifi','c-grn'],
     ['mtc','Laporan Maintenance','tool','c-org']
   ];
   $('#homeBody').innerHTML = `
     <div class="card">
       <h3>Absensi Hari Ini <span class="badge ${statusClass(statusTxt)}">${esc(statusTxt)}</span></h3>
+      ${h.liburKantor ? `<div class="hint" style="margin:-4px 0 12px;background:var(--yel-s);color:#8A6A00">🎉 <span>Hari ini libur: <b>${esc(h.liburKantor)}</b></span></div>` : ''}
       <div class="ttab">
         <div class="h">Tanggal</div><div class="h">Jam Masuk</div><div class="h">Jam Pulang</div>
         <div class="v">${esc(fmtTgl(h.today).replace(/ (\d{4})$/,' $1'))}</div>
@@ -321,7 +328,7 @@ function renderHome(h){
     </div>
 
     <div class="grid2">
-      ${tiles.map(([k,l,i,c])=>`<button class="tile ${c}" data-k="${k}"><div class="ic">${ic(i)}</div><b>${l}</b></button>`).join('')}
+      ${tiles.map(([k,l,i,c,sub])=>`<button class="tile ${c}" data-k="${k}"><div class="ic">${ic(i)}${k==='tiket'&&tk.aktif?`<em class="nbadge">${tk.aktif}</em>`:''}</div><b>${l}${sub?`<small>${esc(sub)}</small>`:''}</b></button>`).join('')}
     </div>
 
     <div class="card">
@@ -341,7 +348,7 @@ function renderHome(h){
         <div class="stat c-red"><b>${b.alpa}</b><span>Alpa</span></div>
         <div class="stat c-pur"><b>${b.izin}</b><span>Izin</span></div>
         <div class="stat c-cyn"><b>${b.sakit}</b><span>Sakit</span></div>
-        <div class="stat c-grn"><b>${b.pemasangan + b.maintenance}</b><span>Laporan</span></div>
+        <div class="stat c-yel"><b>${b.libur||0}</b><span>Libur</span></div>
       </div>
     </div>
 
@@ -357,6 +364,7 @@ function renderHome(h){
   document.querySelectorAll('#homeBody [data-k]').forEach(el => el.onclick = () => {
     const k = el.dataset.k;
     if (k==='izin') openIzin();
+    else if (k==='tiket') go('tiket', {tampil: tk.saya ? 'saya' : 'aktif'});
     else if (k==='psg') go('laporan',{jenis:'Pemasangan Baru'});
     else if (k==='mtc') go('laporan',{jenis:'Maintenance'});
     else go(k);
@@ -533,23 +541,31 @@ function doAbsen(jenis){
 function openIzin(){
   const t = S.boot.today;
   openModal(`
-    <h2>Pengajuan Izin / Sakit<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
-    <div class="seg" id="izJenis"><button class="on" data-v="Izin">Izin</button><button data-v="Sakit">Sakit</button></div>
+    <h2>Izin / Sakit / Libur<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    <div class="seg" id="izJenis"><button class="on" data-v="Izin">Izin</button><button data-v="Sakit">Sakit</button><button data-v="Libur">Libur</button></div>
     <div class="row2">
       <div class="fld"><label>Tanggal Mulai</label><input type="date" class="inp" id="izM" value="${t}"></div>
       <div class="fld"><label>Tanggal Selesai</label><input type="date" class="inp" id="izS" value="${t}"></div>
     </div>
-    <div class="fld"><label>Keterangan / Alasan</label><textarea class="inp" id="izK" placeholder="Contoh: Demam, ada surat dokter / Keperluan keluarga"></textarea></div>
-    <p class="muted" style="font-size:11.5px;margin:-4px 0 14px">Hanya hari kerja yang dicatat. Hari yang sudah absen masuk akan dilewati.</p>
+    <div class="fld"><label id="izKL">Keterangan / Alasan *</label><textarea class="inp" id="izK" placeholder="Contoh: Keperluan keluarga"></textarea></div>
+    <p class="muted" id="izInfo" style="font-size:11.5px;margin:-4px 0 14px">Hanya hari kerja yang dicatat. Hari yang sudah absen masuk akan dilewati.</p>
     <button class="btn pri block" id="izGo">Kirim Pengajuan</button>`);
   let jenis = 'Izin';
+  const syncIz = () => {
+    const lib = jenis === 'Libur';
+    $('#izKL').textContent = lib ? 'Keterangan (opsional)' : 'Keterangan / Alasan *';
+    $('#izK').placeholder = jenis==='Sakit' ? 'Contoh: Demam, ada surat dokter' : (lib ? 'Contoh: Libur shift / tukar jadwal dengan Budi' : 'Contoh: Keperluan keluarga');
+    $('#izInfo').textContent = lib
+      ? 'Libur dicatat pada hari kerja yang dipilih dan tidak dihitung alpa. Hari libur kantor/nasional sudah otomatis libur.'
+      : 'Hanya hari kerja yang dicatat. Hari yang sudah absen masuk akan dilewati.';
+  };
   $('#izJenis').querySelectorAll('button').forEach(b => b.onclick = () => {
-    jenis = b.dataset.v; $('#izJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+    jenis = b.dataset.v; $('#izJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); syncIz();
   });
   $('#izM').onchange = () => { if ($('#izS').value < $('#izM').value) $('#izS').value = $('#izM').value; };
   $('#izGo').onclick = async () => {
     const ket = $('#izK').value.trim();
-    if (!ket) return toast('Keterangan wajib diisi.','err');
+    if (!ket && jenis !== 'Libur') return toast('Keterangan wajib diisi.','err');
     loading(true);
     try{
       const r = await call('ajukanIzin', S.token, {jenis, mulai:$('#izM').value, selesai:$('#izS').value, ket});
@@ -612,8 +628,9 @@ function renderRekap(d){
       <div class="stat c-red"><b>${t.alpa}</b><span>Alpa</span></div>
       <div class="stat c-pur"><b>${t.izin}</b><span>Izin</span></div>
       <div class="stat c-cyn"><b>${t.sakit}</b><span>Sakit</span></div>
-      <div class="stat c-yel"><b>${Math.floor(t.menit/60)}<small style="font-size:12px">j</small></b><span>Jam Kerja</span></div>
+      <div class="stat c-yel"><b>${t.libur||0}</b><span>Libur</span></div>
     </div>
+    ${d.liburKantor && d.liburKantor.length ? `<div class="libk">${d.liburKantor.map(x=>`<div>🎉 <b>${esc(x.tglLabel)}</b> · ${esc(x.ket)}</div>`).join('')}<small>Hari libur kantor tidak dihitung hari kerja.</small></div>` : ''}
   </div>
   <div class="card">
     <h3>Laporan Teknisi <small>periode ini</small></h3>
@@ -702,14 +719,16 @@ async function loadLap(){
     $('#lpBody').querySelectorAll('.lap').forEach(b => b.onclick = () => openLapForm(LAPS[+b.dataset.i]));
   }catch(e){ $('#lpBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
-function openLapForm(l){
+function openLapForm(l, pre){
   const o = S.boot.opsi;
-  const v = l || { jenis: S.lap.jenis || 'Pemasangan Baru', tanggal: S.boot.today, status:'Proses' };
+  const v = l || Object.assign({ jenis: S.lap.jenis || 'Pemasangan Baru', tanggal: S.boot.today, status:'Proses' }, pre || {});
+  const tiketId = (l && l.tiketId) || (pre && pre.tiketId) || '';
   const f = (id, label, val, ph='', type='text') => `<div class="fld"><label>${label}</label><input class="inp" id="${id}" type="${type}" value="${esc(val||'')}" placeholder="${ph}"></div>`;
   openModal(`
     <h2>${l ? 'Detail Laporan' : 'Laporan Baru'}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
     ${l ? `<button type="button" class="btn wa block" id="fWa" style="margin-bottom:12px">${ic('wa')} Kirim Laporan ke WhatsApp</button>` : ''}
     ${l ? `<div class="hint" style="margin:0 0 14px">${ic('doc')}<span><b>${esc(l.id)}</b> · oleh ${esc(l.teknisi)}<br>Dibuat ${esc(l.dibuat)}${l.diperbarui&&l.diperbarui!==l.dibuat?' · diperbarui '+esc(l.diperbarui):''}</span></div>` : ''}
+    ${tiketId ? `<div class="hint" style="margin:0 0 14px;background:var(--red-s);color:var(--red)">${ic('ticket')}<span>Laporan untuk tiket <b>${esc(tiketId)}</b>. Status tiket ikut diperbarui saat laporan disimpan.</span></div>` : ''}
     <div class="seg" id="fJenis">${o.jenis.map(j=>`<button data-v="${j}" class="${v.jenis===j?'on':''}">${j==='Maintenance'?'Maintenance':'Pemasangan'}</button>`).join('')}</div>
     <div class="row2">
       ${f('fTgl','Tanggal',v.tanggal,'','date')}
@@ -788,7 +807,7 @@ function openLapForm(l){
     const d = { id: l ? l.id : '', jenis, tanggal:$('#fTgl').value, status:$('#fSt').value, kategori:$('#fKat').value,
       idPel:$('#fIdP').value, hpPel:$('#fHp').value, namaPel:$('#fNama').value, alamat:$('#fAl').value, paket:$('#fPkt').value,
       odp:$('#fOdp').value, sn:$('#fSn').value, redaman:$('#fRed').value, detail:$('#fDet').value, tindakan:$('#fTin').value,
-      material:$('#fMat').value, koordinat:$('#fKoor').value, fotoLama: P.lama, fotoBaru: P.baru };
+      material:$('#fMat').value, koordinat:$('#fKoor').value, fotoLama: P.lama, fotoBaru: P.baru, tiketId };
     if (!d.namaPel.trim() || !d.alamat.trim() || !d.detail.trim()) return toast('Lengkapi kolom bertanda *.','err');
     if (WAJIBF && !P.lama.length && !P.baru.length) return toast('Foto bukti wajib dilampirkan (minimal 1 foto).','err');
     loading(true, P.baru.length ? `Mengunggah ${P.baru.length} foto…` : '');
@@ -814,6 +833,7 @@ function waText(l){
   L.push(`🆔 ID Laporan : ${l.id}`);
   L.push(`📅 Tanggal    : ${fmtTgl(l.tanggal)}`);
   L.push(`📌 Status     : *${l.status}*`);
+  if (l.tiketId) L.push(`🎫 No. Tiket  : ${l.tiketId}`);
   L.push('');
   L.push('*Data Pelanggan*');
   L.push(`👤 Nama   : ${l.namaPel}${l.idPel ? ' (' + l.idPel + ')' : ''}`);
@@ -844,34 +864,223 @@ function openWa(num, text){
   const url = num ? `https://wa.me/${num}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
   window.open(url, '_blank', 'noopener') || (location.href = url);
 }
-function openWaShare(l, files, afterSave){
-  const text = waText(l);
-  const admin = S.boot.settings.waLaporan;
-  const pel = normWa(l.hpPel);
-  const canFiles = files && files.length && navigator.canShare && navigator.canShare({ files, text });
+/** Jendela kirim WhatsApp umum. opt = { info, text, targets:[{label, num, text}], files } */
+function waModal(opt){
+  const text = opt.text;
+  const files = opt.files || [];
+  const canFiles = files.length && navigator.canShare && navigator.canShare({ files, text });
+  const targets = (opt.targets || []).filter(t => t.num);
   openModal(`
     <h2>Kirim ke WhatsApp<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
-    ${afterSave ? `<div class="hint" style="margin:0 0 14px;background:var(--grn-s);color:#15803D">${ic('doc')}<span>Laporan <b>${esc(l.id)}</b> tersimpan. Kirim sekarang ke WhatsApp?</span></div>` : ''}
+    ${opt.info ? `<div class="hint" style="margin:0 0 14px;background:var(--grn-s);color:#15803D">${ic('doc')}<span>${opt.info}</span></div>` : ''}
     <div class="wa-prev" id="waPrev">${esc(text)}</div>
     <div class="wa-opts">
       ${canFiles ? `<button class="btn wa block" id="waFiles">${ic('wa')} Kirim + ${files.length} Foto <small>(pilih WhatsApp)</small></button>` : ''}
       <button class="btn ${canFiles ? 'wa-soft' : 'wa'} block" id="waPick">${ic('wa')} Pilih Kontak / Grup WhatsApp</button>
-      ${admin ? `<button class="btn wa-soft block" id="waAdmin">${ic('wa')} Kirim ke Admin/NOC <small>+${esc(admin)}</small></button>` : ''}
-      ${pel ? `<button class="btn wa-soft block" id="waPel">${ic('wa')} Kirim ke Pelanggan <small>+${esc(pel)}</small></button>` : ''}
-      <button class="btn ghost block" id="waCopy">${ic('doc')} Salin Teks Laporan</button>
+      ${targets.map((t,i)=>`<button class="btn wa-soft block" data-wa="${i}">${ic('wa')} ${esc(t.label)} <small>+${esc(t.num)}</small></button>`).join('')}
+      <button class="btn ghost block" id="waCopy">${ic('doc')} Salin Teks</button>
     </div>
-    <p class="muted" style="font-size:11.5px;text-align:center;margin-top:10px">Foto bukti ikut terkirim sebagai link Google Drive di dalam pesan.</p>`);
+    ${opt.note ? `<p class="muted" style="font-size:11.5px;text-align:center;margin-top:10px">${opt.note}</p>` : ''}`);
   $('#waPick').onclick = () => openWa('', text);
-  if ($('#waAdmin')) $('#waAdmin').onclick = () => openWa(admin, text);
-  if ($('#waPel')) $('#waPel').onclick = () => openWa(pel, text);
+  document.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => { const t = targets[+b.dataset.wa]; openWa(t.num, t.text || text); });
   if ($('#waFiles')) $('#waFiles').onclick = async () => {
     try { await navigator.share({ files, text }); }
     catch(e){ if (e.name !== 'AbortError') { toast('Berbagi foto tidak didukung, mengirim teks saja.','warn'); openWa('', text); } }
   };
   $('#waCopy').onclick = async () => {
-    try { await navigator.clipboard.writeText(text); toast('Teks laporan disalin.'); }
+    try { await navigator.clipboard.writeText(text); toast('Teks disalin.'); }
     catch(e){ const r = document.createRange(); r.selectNodeContents($('#waPrev')); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); toast('Tekan Salin pada teks yang terpilih.','warn'); }
   };
+}
+function openWaShare(l, files, afterSave){
+  waModal({
+    info: afterSave ? `Laporan <b>${esc(l.id)}</b> tersimpan. Kirim sekarang ke WhatsApp?` : '',
+    text: waText(l), files,
+    targets: [
+      { label: 'Kirim ke Admin/NOC', num: S.boot.settings.waLaporan },
+      { label: 'Kirim ke Pelanggan', num: normWa(l.hpPel) }
+    ],
+    note: 'Foto bukti ikut terkirim sebagai link Google Drive di dalam pesan.'
+  });
+}
+
+/* ================= TIKET MAINTENANCE ================= */
+const PRIO_C = { Darurat:'c-red', Tinggi:'c-org', Sedang:'c-blue', Rendah:'c-grn' };
+let TKTS = [], TEKNISI = [];
+function umur(t){
+  const d = new Date(`${t.tanggal}T${t.jam||'00:00'}:00+07:00`), m = Math.max(0, Math.round((now() - d) / 60000));
+  if (m < 60) return `${m} menit lalu`; if (m < 1440) return `${Math.floor(m/60)} jam lalu`; return `${Math.floor(m/1440)} hari lalu`;
+}
+function pTiket(){
+  const T = S.tkt;
+  $('#page').innerHTML = header('Tiket Gangguan', 'Komplain pelanggan untuk tim teknisi') + `
+  <div class="sheet">
+    <div class="chips" id="tkTab">
+      ${[['aktif','Aktif'],['saya','Tiket Saya'],['selesai','Selesai'],['semua','Semua']].map(([v,l])=>`<button class="chip ${T.tampil===v?'on':''}" data-v="${v}">${l}</button>`).join('')}
+    </div>
+    <div class="inp-ic" style="margin-bottom:14px">${ic('search')}<input class="inp" id="tkQ" placeholder="Cari pelanggan, ID tiket, alamat…" value="${esc(T.q)}"></div>
+    <div id="tkBody">${skel(3)}</div>
+  </div>
+  <button class="fab" id="tkAdd" title="Buat tiket" style="background:var(--red);box-shadow:0 10px 24px rgba(239,68,68,.35)">${ic('plus')}</button>`;
+  $('#tkTab').querySelectorAll('button').forEach(b => b.onclick = () => { T.tampil = b.dataset.v; pTiket(); });
+  let qt; $('#tkQ').oninput = e => { clearTimeout(qt); qt = setTimeout(()=>{ T.q = e.target.value; loadTiket(); }, 400); };
+  $('#tkAdd').onclick = () => openTiket(null);
+  loadTiket();
+}
+async function loadTiket(){
+  $('#tkBody').innerHTML = skel(3);
+  try{
+    const d = await call('getTiket', S.token, S.tkt);
+    TKTS = d.list; TEKNISI = d.teknisi; const c = d.count;
+    S.tiketBadge = c.open + c.dikerjakan + c.pending; renderNav();
+    let html = `<div class="stats" style="margin-bottom:14px">
+      <div class="stat c-red"><b>${c.open}</b><span>Open</span></div>
+      <div class="stat c-blue"><b>${c.dikerjakan}</b><span>Dikerjakan</span></div>
+      <div class="stat c-org"><b>${c.pending}</b><span>Pending</span></div></div>`;
+    if (c.saya && S.tkt.tampil !== 'saya') html += `<button class="hint" style="width:100%;text-align:left;margin:0 0 14px" id="tkMine">${ic('ticket')}<span>Ada <b>${c.saya} tiket aktif</b> yang ditugaskan ke Anda. Ketuk untuk melihat.</span></button>`;
+    if (!TKTS.length) html += `<div class="empty">${ic('empty')}<br>Tidak ada tiket. Tekan tombol + untuk membuat tiket dari komplain pelanggan.</div>`;
+    html += TKTS.map((t,i) => `
+      <button class="lap ${PRIO_C[t.prioritas]||'c-blue'}" data-i="${i}">
+        <div class="t"><div><b>${esc(t.namaPel)}</b><div class="id">${esc(t.id)}${t.idPel?' · '+esc(t.idPel):''}</div></div>
+          <span class="badge ${statusClass(t.status)}">${esc(t.status)}</span></div>
+        <p>${esc(t.keluhan)}</p>
+        <div class="meta">
+          <span class="prio ${PRIO_C[t.prioritas]||''}">● ${esc(t.prioritas)}</span>
+          ${t.kategori?`<span>⚠️ ${esc(t.kategori)}</span>`:''}
+          <span>🕒 ${esc(umur(t))}</span>
+          <span>${t.teknisi ? '👷 ' + esc(t.teknisi) : '<b style="color:var(--red)">Belum ada teknisi</b>'}</span>
+          ${t.laporanId?`<span>📄 ${esc(t.laporanId)}</span>`:''}
+        </div>
+      </button>`).join('');
+    $('#tkBody').innerHTML = html;
+    if ($('#tkMine')) $('#tkMine').onclick = () => { S.tkt.tampil = 'saya'; pTiket(); };
+    $('#tkBody').querySelectorAll('.lap').forEach(b => b.onclick = () => openTiket(TKTS[+b.dataset.i]));
+  }catch(e){ $('#tkBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+async function ensureTeknisi(){
+  if (TEKNISI.length) return;
+  try { const d = await call('getTiket', S.token, {tampil:'aktif', q:'#none#'}); TEKNISI = d.teknisi; } catch(e){}
+}
+async function openTiket(t){
+  if (!TEKNISI.length) { loading(true); await ensureTeknisi(); loading(false); }
+  const o = S.boot.opsi, me = S.boot.user;
+  const v = t || { prioritas:'Sedang', status:'Open' };
+  const mine = t && t.teknisiId && t.teknisiId.toUpperCase() === me.id.toUpperCase();
+  const canEdit = !t || S.boot.isAdmin || !t.teknisiId || mine || (t.pelaporId||'').toUpperCase() === me.id.toUpperCase();
+  const aktif = !t || ['Open','Dikerjakan','Pending'].includes(t.status);
+  const f = (id, label, val, ph='', type='text') => `<div class="fld"><label>${label}</label><input class="inp" id="${id}" type="${type}" value="${esc(val||'')}" placeholder="${ph}" ${canEdit?'':'disabled'}></div>`;
+  openModal(`
+    <h2>${t ? 'Tiket ' + esc(t.id) : 'Tiket Baru'}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
+    ${t ? `<div class="tk-head">
+        <span class="badge ${statusClass(t.status)}">${esc(t.status)}</span>
+        <span class="muted">Dilaporkan ${esc(t.pelapor||'-')} · ${esc(t.tglLabel)} ${esc(t.jam)} (${esc(umur(t))})</span>
+      </div>
+      <div class="tk-act">
+        <button type="button" class="btn wa" id="tWa">${ic('wa')} Share WA</button>
+        ${aktif && !mine ? `<button type="button" class="btn pri" id="tAmbil">${ic('tool')} Ambil Tiket</button>` : ''}
+        ${!t.laporanId && t.status !== 'Batal' && (mine || S.boot.isAdmin) ? `<button type="button" class="btn soft" id="tLap">${ic('doc')} Buat Laporan</button>` : ''}
+      </div>
+      ${t.laporanId ? `<div class="hint" style="margin:0 0 14px">${ic('doc')}<span>Laporan maintenance: <b>${esc(t.laporanId)}</b>${t.selesai?` · selesai ${esc(t.selesai)}`:''}</span></div>` : ''}
+      ${!canEdit ? `<div class="hint" style="margin:0 0 14px;background:var(--org-s);color:#B45309">${ic('user')}<span>Tiket ditangani <b>${esc(t.teknisi)}</b>. Anda hanya dapat melihat.</span></div>` : ''}` : ''}
+    <div class="fld"><label>Prioritas</label>
+      <div class="seg prio-seg" id="tPrio">${o.prioritas.map(p=>`<button type="button" data-v="${p}" class="${v.prioritas===p?'on':''} ${PRIO_C[p]}" ${canEdit?'':'disabled'}>${p}</button>`).join('')}</div></div>
+    <div class="row2">
+      <div class="fld"><label>Kategori Gangguan</label><select class="inp" id="tKat" ${canEdit?'':'disabled'}><option value="">— Pilih —</option>${o.kategori.map(k=>`<option ${v.kategori===k?'selected':''}>${k}</option>`).join('')}</select></div>
+      ${f('tIdP','ID Pelanggan',v.idPel,'BN-00123')}
+    </div>
+    ${f('tNama','Nama Pelanggan *',v.namaPel,'Nama lengkap')}
+    <div class="row2">${f('tHp','No HP / WA Pelanggan',v.hpPel,'08xxxx','tel')}${f('tPkt','Paket / Layanan',v.paket,'20 Mbps')}</div>
+    <div class="fld"><label>Alamat *</label><textarea class="inp" id="tAl" style="min-height:60px" placeholder="Alamat lengkap pelanggan" ${canEdit?'':'disabled'}>${esc(v.alamat||'')}</textarea></div>
+    <div class="fld"><label>Keluhan Pelanggan *</label><textarea class="inp" id="tKel" placeholder="Contoh: Internet mati sejak pagi, lampu LOS merah" ${canEdit?'':'disabled'}>${esc(v.keluhan||'')}</textarea></div>
+    <div class="fld"><label>Koordinat Lokasi</label>
+      <div style="display:flex;gap:8px"><input class="inp" id="tKoor" value="${esc(v.koordinat||'')}" placeholder="-6.2,106.8" ${canEdit?'':'disabled'}>
+      ${canEdit?`<button type="button" class="btn soft" id="tGps" style="flex:none;padding:0 14px;height:46px">${ic('pin')}</button>`:''}</div>
+      ${v.koordinat?`<div style="font-size:12px;margin-top:6px">${mapLink(v.koordinat)}</div>`:''}</div>
+    <div class="row2">
+      <div class="fld"><label>Teknisi</label><select class="inp" id="tTek" ${canEdit?'':'disabled'}><option value="">— Belum ditugaskan —</option>${TEKNISI.map(k=>`<option value="${esc(k.id)}" ${(v.teknisiId||'').toUpperCase()===k.id.toUpperCase()?'selected':''}>${esc(k.nama)}</option>`).join('')}</select></div>
+      <div class="fld"><label>Status</label><select class="inp" id="tSt" ${canEdit?'':'disabled'}>${o.statusTiket.map(x=>`<option ${v.status===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    </div>
+    ${t ? `<div class="fld"><label>Catatan Teknisi</label><textarea class="inp" id="tCat" style="min-height:60px" placeholder="Progres / kendala di lapangan" ${canEdit?'':'disabled'}>${esc(v.catatan||'')}</textarea></div>` : ''}
+    ${canEdit ? `<button class="btn ${t?'pri':'red-solid'} block" id="tSave">${t?'Simpan Perubahan':'Buat Tiket'}</button>` : ''}`);
+  let prio = v.prioritas;
+  $('#tPrio').querySelectorAll('button').forEach(b => b.onclick = () => { prio = b.dataset.v; $('#tPrio').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); });
+  if ($('#tGps')) $('#tGps').onclick = async () => { loading(true); const c = await getLoc(); loading(false); if (c) { $('#tKoor').value = c; toast('Lokasi berhasil diambil.'); } else toast('Gagal mengambil lokasi.','err'); };
+  if ($('#tWa')) $('#tWa').onclick = () => openTiketShare(t);
+  if ($('#tLap')) $('#tLap').onclick = () => { closeModal(); setTimeout(() => openLapForm(null, {
+      jenis:'Maintenance', tiketId:t.id, idPel:t.idPel, namaPel:t.namaPel, hpPel:t.hpPel, alamat:t.alamat, paket:t.paket,
+      kategori:t.kategori, detail:t.keluhan, tindakan:t.catatan, koordinat:t.koordinat, status:'Selesai' }), 300); };
+  if ($('#tAmbil')) $('#tAmbil').onclick = async () => {
+    loading(true);
+    try { const r = await call('saveTiket', S.token, { id:t.id, ambil:true }); closeModal(); toast(r.msg); if (S.page==='tiket') loadTiket(); setTimeout(()=>openTiket(r.tiket), 350); }
+    catch(e){ toast(e.message,'err'); } finally { loading(false); }
+  };
+  if ($('#tSave')) $('#tSave').onclick = async () => {
+    const d = { id: t ? t.id : '', prioritas: prio, kategori:$('#tKat').value, idPel:$('#tIdP').value, namaPel:$('#tNama').value,
+      hpPel:$('#tHp').value, paket:$('#tPkt').value, alamat:$('#tAl').value, keluhan:$('#tKel').value, koordinat:$('#tKoor').value,
+      teknisiId:$('#tTek').value, status:$('#tSt').value, catatan: $('#tCat') ? $('#tCat').value : '' };
+    if (!d.namaPel.trim() || !d.alamat.trim() || !d.keluhan.trim()) return toast('Lengkapi nama, alamat, dan keluhan pelanggan.','err');
+    loading(true);
+    try{
+      const r = await call('saveTiket', S.token, d);
+      closeModal(); toast(r.msg); if (S.page==='tiket') loadTiket(); else if (S.page==='home') loadHome();
+      if (!t && r.tiket) setTimeout(() => openTiketShare(r.tiket, true), 350);
+    }catch(e){ toast(e.message,'err'); }
+    finally{ loading(false); }
+  };
+}
+function tiketText(t){
+  const company = (S.boot.settings.company || 'Bara Net').toUpperCase();
+  const pr = { Darurat:'🔴', Tinggi:'🟠', Sedang:'🔵', Rendah:'🟢' }[t.prioritas] || '🔵';
+  const L = [
+    `*🎫 TIKET GANGGUAN — ${company}*`, '',
+    `🆔 No. Tiket : ${t.id}`,
+    `📅 Masuk     : ${fmtTgl(t.tanggal)} ${t.jam||''} WIB`,
+    `${pr} Prioritas : *${t.prioritas}*`,
+    `📌 Status    : *${t.status}*`, '',
+    '*Data Pelanggan*',
+    `👤 Nama   : ${t.namaPel}${t.idPel ? ' (' + t.idPel + ')' : ''}`
+  ];
+  if (t.hpPel) L.push(`📞 No HP  : ${t.hpPel}`);
+  L.push(`🏠 Alamat : ${t.alamat}`);
+  if (t.paket) L.push(`📦 Paket  : ${t.paket}`);
+  if (t.koordinat) L.push(`📍 Maps   : https://maps.google.com/?q=${String(t.koordinat).replace(/\s+/g,'')}`);
+  L.push('', `*Keluhan${t.kategori ? ' — ' + t.kategori : ''}*`, t.keluhan || '-', '');
+  L.push(`👷 Teknisi : ${t.teknisi || '_belum ditugaskan_'}`);
+  if (t.catatan) L.push(`📝 Catatan : ${t.catatan}`);
+  if (t.laporanId) L.push(`📄 Laporan : ${t.laporanId}`);
+  L.push(`🗣️ Pelapor : ${t.pelapor || S.boot.user.nama}`);
+  if (['Open','Dikerjakan'].includes(t.status) && !t.teknisi) L.push('', '_Mohon teknisi yang tersedia segera mengambil tiket ini di aplikasi._');
+  return L.join('\n');
+}
+function tiketTextPelanggan(t){
+  const c = S.boot.settings.company || 'Bara Net';
+  const st = {
+    Open: 'sudah kami terima dan akan segera ditindaklanjuti oleh tim teknisi kami.',
+    Dikerjakan: `sedang ditangani oleh teknisi kami${t.teknisi ? ' (' + t.teknisi + ')' : ''}.`,
+    Pending: 'sedang dalam proses dan menunggu tindak lanjut. Kami akan mengabari Anda kembali.',
+    Selesai: 'telah *selesai* ditangani. Silakan cek kembali koneksi internet Anda.',
+    Batal: 'telah dibatalkan.'
+  }[t.status] || 'sedang kami proses.';
+  return [
+    `Halo Bapak/Ibu *${t.namaPel}*,`, '',
+    `Terima kasih telah menghubungi *${c}*. Keluhan Anda dengan nomor tiket *${t.id}* ${st}`, '',
+    `Keluhan: ${t.keluhan}`, '',
+    t.status === 'Selesai' ? 'Bila masih ada kendala, silakan balas pesan ini dengan menyebutkan nomor tiket.' : 'Mohon kesediaannya menunggu. Bila ada informasi tambahan, silakan balas pesan ini.',
+    '', `Salam,`, `Tim ${c}`
+  ].join('\n');
+}
+function openTiketShare(t, afterSave){
+  const tek = TEKNISI.find(k => k.id.toUpperCase() === (t.teknisiId||'').toUpperCase());
+  waModal({
+    info: afterSave ? `Tiket <b>${esc(t.id)}</b> dibuat. Bagikan ke grup teknisi sekarang?` : '',
+    text: tiketText(t),
+    targets: [
+      { label: 'Kirim ke Teknisi ' + (t.teknisi || ''), num: tek ? tek.hp : '' },
+      { label: 'Kirim ke Admin/NOC', num: S.boot.settings.waLaporan },
+      { label: 'Kabari Pelanggan', num: normWa(t.hpPel), text: tiketTextPelanggan(t) }
+    ],
+    note: '"Kabari Pelanggan" mengirim pesan khusus yang sopan untuk pelanggan (nomor tiket & status).'
+  });
 }
 
 /* ================= PROFIL ================= */
@@ -920,6 +1129,7 @@ async function pTim(){
           <div class="stat c-red"><b>${belum}</b><span>Belum Absen</span></div>
           <div class="stat c-pur"><b>${cnt('izin|cuti')}</b><span>Izin</span></div>
           <div class="stat c-cyn"><b>${cnt('sakit')}</b><span>Sakit</span></div>
+          <div class="stat c-yel"><b>${cnt('libur')}</b><span>Libur</span></div>
           <div class="stat c-grn"><b>${aktif.filter(e=>e.hariIni&&e.hariIni.pulang).length}</b><span>Sudah Pulang</span></div>
         </div></div>
       ${list.map((e,i)=>{
