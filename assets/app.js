@@ -605,13 +605,14 @@ async function loadRekap(){
     const d = await call('getRekap', S.token, R.mode, R.ref, R.emp);
     const sel = $('#rkEmp');
     if (sel && sel.options.length <= 1 && d.karyawan.length) {
-      sel.innerHTML = d.karyawan.map(k=>`<option value="${esc(k.id)}">${esc(k.nama)}${k.id===S.boot.user.id?' (Saya)':''}</option>`).join('');
+      sel.innerHTML = '<option value="ALL">Semua Karyawan</option>' + d.karyawan.map(k=>`<option value="${esc(k.id)}">${esc(k.nama)}${k.id===S.boot.user.id?' (Saya)':''}</option>`).join('');
       sel.value = R.emp;
     }
     renderRekap(d);
   }catch(e){ $('#rkBody').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 function renderRekap(d){
+  if (!d.target) return renderRekapSemua(d);
   const t = d.totals;
   const k = d.target || d.summary[0] || {};
   let html = `
@@ -664,6 +665,31 @@ function renderRekap(d){
       ${(r.lokMasuk||r.lokPulang) ? `<div class="ket">📍 ${r.lokMasuk?'Masuk: '+mapLink(r.lokMasuk):''} ${r.lokPulang?' · Pulang: '+mapLink(r.lokPulang):''}</div>` : ''}
     </div>`).join('');
   $('#rkBody').innerHTML = html;
+}
+
+function renderRekapSemua(d){
+  const t = d.totals, rows = d.summary.slice().sort((a,b) => b.hadir - a.hadir || a.nama.localeCompare(b.nama));
+  $('#rkBody').innerHTML = `
+  <div class="card">
+    <h3>${esc(d.label)} <small>${d.hariKerja} hari kerja · ${rows.length} karyawan</small></h3>
+    <div class="tbl-wrap"><table class="tbl" style="min-width:640px">
+      <thead><tr><th>Nama</th><th class="n">Masuk</th><th class="n">Tepat Waktu</th><th class="n">Terlambat</th><th class="n">Libur</th><th class="n">Izin/Cuti</th><th class="n">Sakit</th><th class="n">Alpa</th><th class="n">Jam Kerja</th></tr></thead>
+      <tbody>${rows.map(o => `<tr><td><b>${esc(o.nama)}</b><br><small class="muted">${esc(o.jabatan||'')}</small></td>
+        <td class="n"><b>${o.hadir}</b></td><td class="n">${o.hadir - o.terlambat}</td><td class="n">${o.terlambat}</td><td class="n">${o.libur||0}</td>
+        <td class="n">${o.izin}</td><td class="n">${o.sakit}</td><td class="n">${o.alpa}</td><td class="n">${durStr(o.menit||0)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="n"><b>${t.hadir}</b></td><td class="n"><b>${t.hadir - t.terlambat}</b></td><td class="n"><b>${t.terlambat}</b></td><td class="n"><b>${t.libur||0}</b></td>
+        <td class="n"><b>${t.izin}</b></td><td class="n"><b>${t.sakit}</b></td><td class="n"><b>${t.alpa}</b></td><td class="n"><b>${durStr(t.menit||0)}</b></td></tr></tfoot>
+    </table></div>
+    <small class="muted">Masuk = tepat waktu + terlambat. Pilih nama karyawan di atas untuk melihat detail hariannya.</small>
+  </div>
+  <div class="card">
+    <h3>Laporan Teknisi <small>periode ini</small></h3>
+    <div class="stats">
+      <div class="stat c-grn"><b>${t.pemasangan}</b><span>Pemasangan</span></div>
+      <div class="stat c-org"><b>${t.maintenance}</b><span>Maintenance</span></div>
+      <div class="stat c-blue"><b>${t.lapSelesai}</b><span>Selesai</span></div>
+    </div>
+  </div>`;
 }
 
 /* ================= LAPORAN ================= */
