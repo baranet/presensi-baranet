@@ -749,6 +749,7 @@ function openLapForm(l, pre){
   const o = S.boot.opsi;
   const v = l || Object.assign({ jenis: S.lap.jenis || 'Pemasangan Baru', tanggal: S.boot.today, status:'Proses' }, pre || {});
   const tiketId = (l && l.tiketId) || (pre && pre.tiketId) || '';
+  const odpV = odpParse(v);
   const f = (id, label, val, ph='', type='text') => `<div class="fld"><label>${label}</label><input class="inp" id="${id}" type="${type}" value="${esc(val||'')}" placeholder="${ph}"></div>`;
   openModal(`
     <h2>${l ? 'Detail Laporan' : 'Laporan Baru'}<button class="x" onclick="closeModal()">${ic('x','width="18"')}</button></h2>
@@ -761,12 +762,22 @@ function openLapForm(l, pre){
       <div class="fld"><label>Status</label><select class="inp" id="fSt">${o.status.map(s=>`<option ${v.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
     </div>
     <div class="fld" id="wKat"><label>Kategori Gangguan</label><select class="inp" id="fKat"><option value="">— Pilih —</option>${o.kategori.map(k=>`<option ${v.kategori===k?'selected':''}>${k}</option>`).join('')}</select></div>
+    <div id="wPel">
     <div class="row2">${f('fIdP','ID Pelanggan',v.idPel,'BN-00123')}${f('fHp','No HP Pelanggan',v.hpPel,'08xxxx','tel')}</div>
     ${f('fNama','Nama Pelanggan *',v.namaPel,'Nama lengkap')}
     <div class="fld"><label>Alamat *</label><textarea class="inp" id="fAl" style="min-height:64px" placeholder="Alamat lengkap pemasangan">${esc(v.alamat||'')}</textarea></div>
     <div class="row2">${f('fPkt','Paket / Layanan',v.paket,'20 Mbps')}${f('fOdp','ODP',v.odp,'ODP-XX-01')}</div>
+    </div>
+    <div id="wOdp" class="hide">
+    ${f('oNama','Nama ODP *',odpV.nama,'contoh: ODP CBD-01')}
+    ${f('oArea','Area ODP *',odpV.area,'contoh: Cibedug RW 13')}
+    <div class="fld"><label>Hasil Pengecekan</label>
+      ${ODP_CEK.map((c,i)=>`<label style="display:flex;align-items:center;gap:10px;padding:9px 2px;font-weight:500;color:inherit"><input type="checkbox" id="oCek${i}" style="width:20px;height:20px;flex:none" ${odpV.cek[i]?'checked':''}> ${c}</label>`).join('')}
+    </div>
+    ${f('oPort','Port Terpakai / Total',odpV.port,'contoh: 6/8')}
+    </div>
     <div class="row2">${f('fSn','SN Perangkat',v.sn,'ZTEG...')}${f('fRed','Redaman (dBm)',v.redaman,'-19.5')}</div>
-    <div class="fld"><label id="lDet">Detail Pekerjaan / Keluhan *</label><textarea class="inp" id="fDet" placeholder="Jelaskan pekerjaan atau keluhan pelanggan">${esc(v.detail||'')}</textarea></div>
+    <div class="fld"><label id="lDet">Detail Pekerjaan / Keluhan *</label><textarea class="inp" id="fDet" placeholder="Jelaskan pekerjaan atau keluhan pelanggan">${esc(odpV.isOdp ? odpV.catatan : (v.detail||''))}</textarea></div>
     <div class="fld"><label>Tindakan / Hasil</label><textarea class="inp" id="fTin" placeholder="Apa yang dikerjakan & hasilnya">${esc(v.tindakan||'')}</textarea></div>
     ${f('fMat','Material Digunakan',v.material,'Kabel drop 80m, ONT 1, Patchcord 1')}
     <div class="fld"><label id="lFoto">Foto Bukti</label>
@@ -780,6 +791,7 @@ function openLapForm(l, pre){
       <button type="button" class="btn soft" id="fGps" style="flex:none;padding:0 14px;height:46px">${ic('pin')}</button></div>
       ${v.koordinat?`<div style="font-size:12px;margin-top:6px">${mapLink(v.koordinat)}</div>`:''}
     </div>
+    <div class="fld"><label>Teknisi</label><input class="inp" value="${esc((l && l.teknisi) || S.boot.user.nama)}" readonly style="background:#F2F4FB"></div>
     <button class="btn pri block" id="fSave" style="margin-top:6px">${l?'Simpan Perubahan':'Simpan Laporan'}</button>`);
   let jenis = v.jenis;
   const MAXF = S.boot.settings.maxFotoLap || 6, WAJIBF = S.boot.settings.wajibFotoLap !== false;
@@ -805,7 +817,7 @@ function openLapForm(l, pre){
     let koor = $('#fKoor').value.trim();
     if (!koor) { koor = await getLoc(); if (koor) $('#fKoor').value = koor; }
     for (const f of list.slice(0, room)) {
-      try { P.baru.push(await makeEvidence(f, { id: l ? l.id : 'Laporan baru', jenis, pel: $('#fNama').value.trim(), koor })); }
+      try { P.baru.push(await makeEvidence(f, { id: l ? l.id : 'Laporan baru', jenis, pel: isOdp() ? $('#oNama').value.trim() : $('#fNama').value.trim(), koor })); }
       catch(e){ toast('Gagal memproses foto: ' + e.message, 'err'); }
     }
     loading(false); renderP();
@@ -813,8 +825,15 @@ function openLapForm(l, pre){
   if ($('#fWa')) $('#fWa').onclick = () => openWaShare(l, []);
   $('#pCam').onchange = e => addFiles(e.target.files);
   $('#pGal').onchange = e => addFiles(e.target.files);
+  const isOdp = () => jenis==='Maintenance' && $('#fKat').value===KAT_ODP;
   const syncJ = () => {
     $('#wKat').classList.toggle('hide', jenis!=='Maintenance');
+    const odp = isOdp();
+    $('#wPel').classList.toggle('hide', odp); $('#wOdp').classList.toggle('hide', !odp);
+    $('#fSn').closest('.fld').classList.toggle('hide', odp);
+    $('#fRed').previousElementSibling.textContent = odp ? 'Redaman Port ODP (dBm)' : 'Redaman (dBm)';
+    $('#fDet').placeholder = odp ? 'Temuan di ODP, misalnya kabel kendur atau port rusak' : 'Jelaskan pekerjaan atau keluhan pelanggan';
+    if (odp) { $('#lDet').textContent = 'Catatan / Temuan'; $('#pHint').textContent = 'Saran: foto ODP sebelum & sesudah dibersihkan, susunan patchcore, kunci ODP, dan hasil ukur redaman.'; return; }
     $('#lDet').textContent = jenis==='Maintenance' ? 'Keluhan / Gangguan *' : 'Detail Pemasangan *';
     $('#pHint').textContent = jenis==='Maintenance'
       ? 'Saran: foto kondisi sebelum & sesudah perbaikan, perangkat, dan hasil tes kecepatan/redaman.'
@@ -822,6 +841,7 @@ function openLapForm(l, pre){
   };
   renderP();
   syncJ();
+  $('#fKat').onchange = syncJ;
   $('#fJenis').querySelectorAll('button').forEach(b => b.onclick = () => {
     jenis = b.dataset.v; $('#fJenis').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); syncJ();
   });
@@ -834,6 +854,12 @@ function openLapForm(l, pre){
       idPel:$('#fIdP').value, hpPel:$('#fHp').value, namaPel:$('#fNama').value, alamat:$('#fAl').value, paket:$('#fPkt').value,
       odp:$('#fOdp').value, sn:$('#fSn').value, redaman:$('#fRed').value, detail:$('#fDet').value, tindakan:$('#fTin').value,
       material:$('#fMat').value, koordinat:$('#fKoor').value, fotoLama: P.lama, fotoBaru: P.baru, tiketId };
+    if (isOdp()) {
+      const nm = $('#oNama').value.trim(), ar = $('#oArea').value.trim();
+      if (!nm || !ar) return toast('Isi Nama ODP dan Area ODP.','err');
+      Object.assign(d, { namaPel: nm, alamat: ar, odp: nm, idPel:'', hpPel:'', paket:'', sn:'',
+        detail: odpDetail(ODP_CEK.map((c,i) => $('#oCek'+i).checked), $('#oPort').value.trim(), $('#fDet').value.trim()) });
+    }
     if (!d.namaPel.trim() || !d.alamat.trim() || !d.detail.trim()) return toast('Lengkapi kolom bertanda *.','err');
     if (WAJIBF && !P.lama.length && !P.baru.length) return toast('Foto bukti wajib dilampirkan (minimal 1 foto).','err');
     loading(true, P.baru.length ? `Mengunggah ${P.baru.length} foto…` : '');
@@ -846,6 +872,21 @@ function openLapForm(l, pre){
     catch(e){ toast(e.message,'err'); }
     finally{ loading(false); }
   };
+}
+
+/* ================= PERAWATAN ODP ================= */
+const KAT_ODP = 'Perawatan / Pengecekan ODP';
+const ODP_CEK = ['Kondisi ODP bersih', 'Kabel patchcore rapi', 'ODP terkunci', 'Box / cover ODP tidak rusak', 'Label port jelas terbaca'];
+function odpDetail(cek, port, catatan){
+  return ['Pengecekan ODP:'].concat(ODP_CEK.map((c,i) => (cek[i] ? '✅ ' : '❌ ') + c))
+    .concat(port ? ['Port terpakai: ' + port] : []).concat(catatan ? ['Catatan: ' + catatan] : []).join('\n');
+}
+function odpParse(v){
+  const isOdp = v.jenis === 'Maintenance' && v.kategori === KAT_ODP, t = isOdp ? String(v.detail||'') : '';
+  const cek = ODP_CEK.map(c => t.indexOf('✅ ' + c) >= 0);
+  const port = (t.match(/Port terpakai: (.*)/) || [])[1] || '';
+  const catatan = (t.match(/Catatan: ([\s\S]*)/) || [])[1] || '';
+  return { isOdp, nama: isOdp ? (v.odp || v.namaPel || '') : '', area: isOdp ? (v.alamat || '') : '', cek, port, catatan };
 }
 
 /* ================= KIRIM KE WHATSAPP ================= */
@@ -861,6 +902,22 @@ function waText(l){
   L.push(`📌 Status     : *${l.status}*`);
   if (l.tiketId) L.push(`🎫 No. Tiket  : ${l.tiketId}`);
   L.push('');
+  if (mtc && l.kategori === KAT_ODP) {
+    L.push('*Data ODP*');
+    L.push(`📦 Nama ODP : ${l.odp || l.namaPel}`);
+    L.push(`📍 Area ODP : ${l.alamat}`);
+    if (l.redaman) L.push(`📶 Redaman  : ${l.redaman} dBm`);
+    L.push(''); L.push('*Hasil Perawatan / Pengecekan ODP*');
+    L.push(String(l.detail || '-').replace(/^Pengecekan ODP:\n/, ''));
+    if (l.tindakan) { L.push(''); L.push('*Tindakan / Hasil*'); L.push(l.tindakan); }
+    if (l.material) { L.push(''); L.push(`🧰 Material : ${l.material}`); }
+    if (l.koordinat) { L.push(''); L.push(`📍 Lokasi : https://maps.google.com/?q=${String(l.koordinat).replace(/\s+/g,"")}`); }
+    if (l.foto && l.foto.length) { L.push(''); L.push(`📷 *Foto Bukti (${l.foto.length})*`); l.foto.forEach((u,i) => L.push(`${i+1}. ${u}`)); }
+    L.push('');
+    L.push(`👷 Teknisi : ${l.teknisi || S.boot.user.nama}`);
+    L.push(`_Dikirim dari Aplikasi Presensi ${S.boot.settings.company || 'Bara Net'}_`);
+    return L.join('\n');
+  }
   L.push('*Data Pelanggan*');
   L.push(`👤 Nama   : ${l.namaPel}${l.idPel ? ' (' + l.idPel + ')' : ''}`);
   if (l.hpPel) L.push(`📞 No HP  : ${l.hpPel}`);
